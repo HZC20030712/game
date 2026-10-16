@@ -1,15 +1,35 @@
 import { defineCollection, defineConfig } from '@content-collections/core';
 import { z } from 'zod';
+import type { localeConfig } from '@/lib/locale';
 
-function getLocaleSlug(path: string) {
-  const localeMatch = path.match(/^(?<slug>.+)\.(?<locale>en|zh)$/);
-  if (localeMatch?.groups) {
-    return {
-      locale: localeMatch.groups.locale,
-      slug: localeMatch.groups.slug,
-    };
+type ContentLocale = keyof typeof localeConfig;
+
+const contentLocales = {
+  en: true,
+  zh: true,
+} as const satisfies Record<ContentLocale, true>;
+
+const defaultLocale: ContentLocale = 'en';
+
+const localeSuffix = new RegExp(
+  `^(?<slug>.+)\\.(?<locale>${Object.keys(contentLocales).join('|')})$`
+);
+
+function isContentLocale(value: string): value is ContentLocale {
+  return Object.hasOwn(contentLocales, value);
+}
+
+function getLocaleSlug(path: string): {
+  locale: ContentLocale;
+  slug: string;
+} {
+  const localeMatch = path.match(localeSuffix);
+  const locale = localeMatch?.groups?.locale;
+  const slug = localeMatch?.groups?.slug;
+  if (locale && slug && isContentLocale(locale)) {
+    return { locale, slug };
   }
-  return { locale: 'en', slug: path };
+  return { locale: defaultLocale, slug: path };
 }
 
 const blog = defineCollection({
