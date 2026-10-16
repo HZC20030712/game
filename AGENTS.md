@@ -26,7 +26,7 @@ pnpm check                  # Local lint, unit tests, build, types, and E2E
 pnpm check:production       # Separate local production Worker preview smoke
 
 pnpm lint                   # Biome lint + format check (read-only)
-pnpm typecheck              # TypeScript check (run after build)
+pnpm typecheck              # Compile locales and content collections, then tsc
 pnpm fix                    # Biome lint + format with auto-fix
 pnpm format                 # Biome format only
 pnpm knip                   # Find unused exports/dependencies
@@ -34,6 +34,7 @@ pnpm knip                   # Find unused exports/dependencies
 pnpm locale:sort            # Sort keys in project.inlang/messages/*.json
 pnpm locale:check           # Verify en/zh key parity
 pnpm locale:compile         # Compile the Paraglide runtime manually
+pnpm content:build          # Generate content-collections modules
 
 pnpm db:generate            # Generate Drizzle migrations from schema
 pnpm db:migrate:local       # Apply migrations to local D1
