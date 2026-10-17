@@ -10,7 +10,7 @@ This post walks you through the basics of running and customizing the TanStarter
 
 ## Prerequisites
 
-1. Node.js 18+
+1. Node.js 22.12.0+
 2. pnpm (or npm / yarn)
 
 ## Steps

@@ -25,6 +25,7 @@
       "!.content-collections",
       "!.firecrawl",
       "!project.inlang/.meta.json",
+      "!project.inlang/cache",
       "!src/locale/paraglide",
       "!worker-configuration.d.ts",
       "!tailwind.config.ts",
