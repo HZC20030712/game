@@ -10,7 +10,7 @@ image: /images/blog-get-started.webp
 
 ## 前置条件
 
-1. Node.js 18+
+1. Node.js 22.12.0+
 2. pnpm（也可以使用 npm / yarn）
 
 ## 步骤
