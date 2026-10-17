@@ -4,18 +4,6 @@ Ship Faster with TanStack, Cost Less with Cloudflare
 
 TanStarter is the complete TanStack Start boilerplate for building profitable SaaS, packed with AI, auth, payments, storage, email, newsletter, blog, dashboard, i18n, SEO and more, fully deployed on Cloudflare Workers.
 
-## Development
-
-Use Node.js 22.12 or newer and pnpm 10.30.3. TanStack Start's stable release
-requires Vite 8; keep the Start, Router, Query, and Vite integration dependencies
-compatible when upgrading. See the [release announcement](https://tanstack.com/blog/tanstack-start-1-0)
-and [migration guide](https://tanstack.com/start/latest/docs/framework/react/migrate-from-release-candidate).
-
-Run `pnpm install --frozen-lockfile`, configure `.env` using `.env.example`,
-and run `pnpm db:migrate:local` before starting `pnpm dev`.
-Run `pnpm check` for lint, unit tests, build, types, and local browser tests.
-Run `pnpm check:production` separately to test the built Cloudflare Worker locally.
-
 ## Author
 
 This project is created by [Fox](https://x.com/indie_maker_fox), the founder of [TanStarter](https://tanstarter.dev), [MkImage](https://mkimage.ai), [MkSaaS](https://mksaas.com) and [Mkdirs](https://mkdirs.com).
