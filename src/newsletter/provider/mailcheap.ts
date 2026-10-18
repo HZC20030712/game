@@ -57,7 +57,6 @@ export class MailCheapClient {
           `https://mailcheap.ai/api/v1${path}`,
           {
             method,
-            redirect: 'error',
             headers: {
               Authorization: `Bearer ${this.key}`,
               'Content-Type': 'application/json',

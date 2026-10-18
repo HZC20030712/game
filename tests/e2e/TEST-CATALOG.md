@@ -132,7 +132,7 @@ invalidation use the authenticated user's database email.
 
 ### MailCheap newsletter provider
 
-**Files:** `tests/unit/newsletter-mailcheap.test.ts`, `tests/unit/newsletter-provider.test.ts` | **Priority:** P1
+**Files:** `tests/unit/newsletter-mailcheap.test.ts`, `tests/unit/newsletter-provider.test.ts`, `tests/unit/newsletter-mailcheap-redirects.test.ts` | **Priority:** P1
 
 Selecting `mailcheap` uses the existing newsletter module for signup, status and
 unsubscribe. Requests stay scoped to the configured newsletter; signup supports
@@ -141,7 +141,9 @@ can be unsubscribed successfully. Provider failures return false without exposin
 credentials or remote response bodies. Reads may retry once; writes never retry.
 Non-JSON error responses retain their HTTP status semantics. Disabled newsletters
 and existing providers do not require MailCheap credentials.
-These tests mock the provider API and do not establish live delivery readiness.
+Provider API tests use mocks. Redirect tests use a local HTTP server and native
+`fetch`: reads follow 301/302/303/307/308; writes preserve their method and body
+through 307/308. No test contacts the live provider or establishes mail delivery.
 
 **File:** `specs/settings-profile.spec.ts` | **Priority:** P1
 

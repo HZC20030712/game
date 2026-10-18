@@ -43,7 +43,6 @@ test('creates or reactivates a contact in the configured newsletter', async () =
   expect(url).toBe('https://mailcheap.ai/api/v1/contacts');
   expect(options).toMatchObject({
     method: 'POST',
-    redirect: 'error',
     headers: {
       Authorization: 'Bearer mc_test',
       'Content-Type': 'application/json',

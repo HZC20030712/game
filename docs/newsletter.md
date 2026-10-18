@@ -86,7 +86,10 @@ Providers throw from the constructor when their API key is missing, and return `
 - Unsubscribe: look up the contact, then `PATCH /contacts/{id}` with the newsletter
   and `status: 'unsubscribed'`. A missing contact already counts as success.
 - Requests use `https://mailcheap.ai/api/v1`, Bearer authentication, a 20-second
-  timeout per attempt, a 2 MB response limit and no redirects. Failed reads retry
+  timeout per attempt and a 2 MB response limit. The `redirect` option is omitted,
+  so native `fetch` follows redirects using its default `follow` behavior.
+  Redirects can change the request method according to HTTP semantics; `307` and
+  `308` preserve the method and body. Failed reads retry
   once for network/response errors or HTTP 5xx; mutations never retry because a
   lost response may hide a successful write. Other API errors are not retried.
 - Provider failures return false and log only the failed operation, excluding
