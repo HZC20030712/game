@@ -7,13 +7,13 @@ vi.mock('@/lib/observability', () => ({
 
 import { logOperationalEvent } from '@/lib/observability';
 import {
-  MailCheapContactsClient,
-  MailCheapContactsProvider,
-} from '@/newsletter/provider/mailcheap-contacts';
+  MailCheapClient,
+  MailCheapNewsletterProvider,
+} from '@/newsletter/provider/mailcheap';
 
 const fetcher = vi.fn<typeof fetch>();
-const client = () => new MailCheapContactsClient('mc_test', 'weekly', fetcher);
-const provider = () => new MailCheapContactsProvider(client());
+const client = () => new MailCheapClient('mc_test', 'weekly', fetcher);
+const provider = () => new MailCheapNewsletterProvider(client());
 const email = 'owner@example.test';
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
@@ -28,7 +28,7 @@ test.each([
   ['', 'weekly'],
   ['mc_test', ''],
 ])('requires both server settings (%s, %s)', (key, newsletter) => {
-  expect(() => new MailCheapContactsClient(key, newsletter, fetcher)).toThrow(
+  expect(() => new MailCheapClient(key, newsletter, fetcher)).toThrow(
     'Configure MAILCHEAP_API_KEY and MAILCHEAP_NEWSLETTER_ID'
   );
   expect(fetcher).not.toHaveBeenCalled();
@@ -92,11 +92,7 @@ test('looks up normalized exact email and unsubscribes by contact ID', async () 
 
 test('encodes newsletter scope separately from the contact path', async () => {
   fetcher.mockResolvedValueOnce(json({ id: 'contact', status: 'active' }));
-  await new MailCheapContactsClient(
-    'mc_test',
-    'weekly & news',
-    fetcher
-  ).contact(email);
+  await new MailCheapClient('mc_test', 'weekly & news', fetcher).contact(email);
   expect(fetcher.mock.calls[0][0]).toBe(
     'https://mailcheap.ai/api/v1/contacts/owner%40example.test?newsletter=weekly+%26+news'
   );

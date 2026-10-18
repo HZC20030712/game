@@ -17,7 +17,7 @@ src/newsletter/
 └── provider/
     ├── resend.ts      # ResendNewsletterProvider (Resend contacts)
     ├── beehiiv.ts     # BeehiivNewsletterProvider (@beehiiv/sdk)
-    └── mailcheap-contacts.ts # MailCheapContactsProvider (fetch, mailcheap.ai API)
+    └── mailcheap.ts   # MailCheapNewsletterProvider (fetch, mailcheap.ai API)
 ```
 
 **Server functions** (`src/api/newsletter.ts`): `getNewsletterStatus`, `subscribeNewsletter`, `unsubscribeNewsletter`.
@@ -92,10 +92,6 @@ Providers throw from the constructor when their API key is missing, and return `
 - Provider failures return false and log only the failed operation, excluding
   contact emails, credentials and remote response bodies. Status failures follow
   the existing false-result caching behavior described below.
-- Contact management lives in `provider/mailcheap-contacts.ts`, separate from
-  any product-specific campaign client. It does not implement Broadcast sending;
-  downstream registries must preserve their existing campaign integrations and
-  capability flags when adding this provider.
 
 **Adding a provider:** Extend `NewsletterConfig['provider']` in
 `src/types/index.d.ts` (`NewsletterProviderName` is derived from it), add provider-specific optional vars to `serverEnv` in `src/env/server.ts`, implement `NewsletterProvider` in `provider/<name>.ts`, and register a factory in `providerRegistry` in `index.ts`.

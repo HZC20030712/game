@@ -32,7 +32,7 @@ class MailCheapError extends Error {
 }
 
 /** No mutation retries: a timeout, 5xx or malformed success can hide a commit. */
-export class MailCheapContactsClient {
+export class MailCheapClient {
   constructor(
     private readonly key = serverEnv.MAILCHEAP_API_KEY,
     public readonly newsletter = serverEnv.MAILCHEAP_NEWSLETTER_ID,
@@ -146,8 +146,8 @@ export class MailCheapContactsClient {
 }
 
 /** MailCheap contact management: https://mailcheap.ai/docs/api#contacts */
-export class MailCheapContactsProvider implements NewsletterProvider {
-  constructor(private readonly client = new MailCheapContactsClient()) {}
+export class MailCheapNewsletterProvider implements NewsletterProvider {
+  constructor(private readonly client = new MailCheapClient()) {}
   getProviderName() {
     return 'mailcheap';
   }
