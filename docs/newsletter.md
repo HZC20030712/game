@@ -1,6 +1,6 @@
 # Newsletter module
 
-Email subscribe / unsubscribe / status, driven by **Resend** or **Beehiiv**. Config via `websiteConfig.newsletter`; env from **serverEnv** (`src/env/server.ts`). Status checks use the [Cache](./cache.md) module when `websiteConfig.cache` is enabled. See [Env](./env.md) for variable list and where to set them.
+Email subscribe / unsubscribe / status, driven by **Resend**, **Beehiiv**, or **MailCheap**. Config via `websiteConfig.newsletter`; env from **serverEnv** (`src/env/server.ts`). Status checks use the [Cache](./cache.md) module when `websiteConfig.cache` is enabled. See [Env](./env.md) for variable list and where to set them.
 
 **Consumers:** TanStack Start server functions in `src/api/newsletter.ts` (there are no REST routes under `routes/api/newsletter/`), hooks (`use-newsletter`), settings card (`NewsletterFormCard`), marketing block (`NewsletterCard` on the homepage), waitlist form (`WaitlistFormCard`), and the Better Auth sign-up hook (auto-subscribe). A welcome email after subscribe is sent by the **Mail** module when `websiteConfig.mail.fromEmail` is set.
 
@@ -16,7 +16,8 @@ src/newsletter/
 ├── types.ts           # NewsletterProviderName, NewsletterProvider, params & handler types
 └── provider/
     ├── resend.ts      # ResendNewsletterProvider (Resend contacts)
-    └── beehiiv.ts     # BeehiivNewsletterProvider (@beehiiv/sdk)
+    ├── beehiiv.ts     # BeehiivNewsletterProvider (@beehiiv/sdk)
+    └── mailcheap-contacts.ts # MailCheapContactsProvider (fetch, mailcheap.ai API)
 ```
 
 **Server functions** (`src/api/newsletter.ts`): `getNewsletterStatus`, `subscribeNewsletter`, `unsubscribeNewsletter`.
@@ -34,10 +35,11 @@ src/newsletter/
 | Source | Key | Description |
 |--------|-----|-------------|
 | `websiteConfig.newsletter` | `enable` | Master switch; when false, the server functions throw and the UI hides. |
-| | `provider` | `'resend'` \| `'beehiiv'`. |
+| | `provider` | `'resend'` \| `'beehiiv'` \| `'mailcheap'`. |
 | | `autoSubscribeAfterSignUp` | If true, new users are subscribed after sign-up via Better Auth `databaseHooks.user.create.after` in `src/auth/auth.ts`. Failures are logged and do not block sign-up. |
 | `serverEnv` (`src/env/server.ts`) | `RESEND_API_KEY` | Required when provider is `resend` (shared with Mail if used). |
 | | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | Both required when provider is `beehiiv`. |
+| | `MAILCHEAP_API_KEY`, `MAILCHEAP_NEWSLETTER_ID` | Both required when provider is `mailcheap`; full-access key and newsletter ID or slug. |
 
 Env is defined in `serverEnv` (runtime: `process.env`; Worker vars/secrets populate it).
 
@@ -75,7 +77,28 @@ Providers throw from the constructor when their API key is missing, and return `
 - Unsubscribe: `bulkSubscriptionUpdates.patch` with `unsubscribe: true`. An email that is not found counts as success.
 - Status: any error returns `false`.
 
-**Adding a provider:** Extend `NewsletterProviderName` in `types.ts`, add provider-specific optional vars to `serverEnv` in `src/env/server.ts`, implement `NewsletterProvider` in `provider/<name>.ts`, and register a factory in `providerRegistry` in `index.ts`.
+**MailCheap** ([REST API](https://mailcheap.ai/docs/api), using native `fetch`):
+- Subscribe: `POST /contacts` with the configured newsletter, normalized email,
+  generic `source: 'website'` and `resubscribe: true`. Only `active` returns true;
+  pending, unsubscribed, bounced, complained and dormant contacts return false.
+- Status: get the exact encoded email with the configured newsletter query scope;
+  only `active` returns true. A missing contact (`404`) returns false.
+- Unsubscribe: look up the contact, then `PATCH /contacts/{id}` with the newsletter
+  and `status: 'unsubscribed'`. A missing contact already counts as success.
+- Requests use `https://mailcheap.ai/api/v1`, Bearer authentication, a 20-second
+  timeout per attempt, a 2 MB response limit and no redirects. Failed reads retry
+  once for network/response errors or HTTP 5xx; mutations never retry because a
+  lost response may hide a successful write. Other API errors are not retried.
+- Provider failures return false and log only the failed operation, excluding
+  contact emails, credentials and remote response bodies. Status failures follow
+  the existing false-result caching behavior described below.
+- Contact management lives in `provider/mailcheap-contacts.ts`, separate from
+  any product-specific campaign client. It does not implement Broadcast sending;
+  downstream registries must preserve their existing campaign integrations and
+  capability flags when adding this provider.
+
+**Adding a provider:** Extend `NewsletterConfig['provider']` in
+`src/types/index.d.ts` (`NewsletterProviderName` is derived from it), add provider-specific optional vars to `serverEnv` in `src/env/server.ts`, implement `NewsletterProvider` in `provider/<name>.ts`, and register a factory in `providerRegistry` in `index.ts`.
 
 ---
 
@@ -110,3 +133,4 @@ Caveat: provider errors in `isSubscribed` resolve to `false`, and that `false` i
 
 - **resend** — Resend SDK (contacts).
 - **@beehiiv/sdk** — Beehiiv API client (when using Beehiiv provider).
+- **MailCheap** — native Worker `fetch` and existing Zod validation; no extra dependency.

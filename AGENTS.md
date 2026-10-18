@@ -85,7 +85,7 @@ Incoming request → Cloudflare Worker (`src/server.ts`) → TanStack Start hand
 | `src/mail/` | Resend / Cloudflare Email — provider, templates (React components), rendering |
 | `src/storage/` | Cloudflare R2 file storage |
 | `src/cache/` | Cloudflare KV JSON cache |
-| `src/newsletter/` | Resend and Beehiiv newsletter via API |
+| `src/newsletter/` | Resend, Beehiiv, and MailCheap newsletter via API |
 | `src/notification/` | Discord/Feishu webhook notifications |
 | `src/locale/` | Paraglide middleware; `src/locale/paraglide/` is generated (git-ignored) |
 | `src/components/ui/` | shadcn/ui components (auto-generated, excluded from linting) |

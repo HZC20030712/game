@@ -1,6 +1,7 @@
 import { websiteConfig } from '@/config/website';
 import { ResendNewsletterProvider } from './provider/resend';
 import { BeehiivNewsletterProvider } from './provider/beehiiv';
+import { MailCheapContactsProvider } from './provider/mailcheap-contacts';
 import type { NewsletterProvider, NewsletterProviderName } from './types';
 
 let newsletterProvider: NewsletterProvider | null = null;
@@ -8,6 +9,7 @@ let newsletterProvider: NewsletterProvider | null = null;
 type ProviderFactory = () => NewsletterProvider;
 
 const providerRegistry: Record<NewsletterProviderName, ProviderFactory> = {
+  mailcheap: () => new MailCheapContactsProvider(),
   resend: () => new ResendNewsletterProvider(),
   beehiiv: () => new BeehiivNewsletterProvider(),
 };

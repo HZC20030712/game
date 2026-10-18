@@ -80,6 +80,9 @@ Read at **Worker request time**. Used for secrets, API keys, and server-only con
 | **Newsletter (Beehiiv)** | | | |
 | `BEEHIIV_API_KEY` | Beehiiv API | No | Newsletter when provider is Beehiiv |
 | `BEEHIIV_PUBLICATION_ID` | Beehiiv publication | No | Newsletter when provider is Beehiiv |
+| **Newsletter (MailCheap)** | | | |
+| `MAILCHEAP_API_KEY` | MailCheap full-access API key (server-only secret) | When selected | [Newsletter](./newsletter.md) when provider is `mailcheap`; signups-only keys cannot read status or unsubscribe |
+| `MAILCHEAP_NEWSLETTER_ID` | MailCheap newsletter ID or slug | When selected | Required together with `MAILCHEAP_API_KEY`; scopes all contact operations to this newsletter |
 | **Notification** | | | |
 | `DISCORD_WEBHOOK_URL` | Discord webhook | No | Notification (Discord) |
 | `FEISHU_WEBHOOK_URL` | Feishu webhook | No | Notification (Feishu) |
