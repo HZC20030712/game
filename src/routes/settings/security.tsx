@@ -25,12 +25,12 @@ function SecurityPage() {
     >
       <div className="flex flex-col gap-8">
         {credentialLoginEnabled && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <PasswordCardWrapper />
           </div>
         )}
         {deleteAccountEnabled && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <DeleteAccountCard />
           </div>
         )}

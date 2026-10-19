@@ -25,7 +25,7 @@ function BillingPage() {
       title={m.settings_billing_title()}
       description={m.settings_billing_description()}
     >
-      <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <BillingCard />
       </div>
     </DashboardLayout>
