@@ -130,6 +130,21 @@ Subscription status and unsubscribe require a verified session. Client-supplied
 email addresses cannot select another user's subscription; operations and cache
 invalidation use the authenticated user's database email.
 
+### Newsletter subscription UI
+
+**File:** `specs/settings-newsletter.spec.ts` | **Priority:** P1
+
+Verifies the subscribe/unsubscribe journey through the signed-in settings UI and
+the public waitlist form. Local E2E runs without provider credentials, so the
+newsletter module tracks subscriptions in process memory when Vite runs in `e2e`
+mode; the journey is real (server functions, cache invalidation, persisted state)
+but no external provider is contacted.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | User subscribes and unsubscribes | Sign in, open `/settings/notifications`, verify the switch starts off (signup auto-subscribe is skipped in E2E mode), toggle it on, toggle it off, toggle it on again, reload, and verify the persisted on state. |
+| 2 | Waitlist subscribes an address | Open `/waitlist`, submit a test address, verify the request succeeds and the form resets. |
+
 ### MailCheap newsletter provider
 
 **Files:** `tests/unit/newsletter-mailcheap.test.ts`, `tests/unit/newsletter-provider.test.ts`, `tests/unit/newsletter-mailcheap-redirects.test.ts` | **Priority:** P1
