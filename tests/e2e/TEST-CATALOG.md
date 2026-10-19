@@ -173,6 +173,18 @@ Verifies credential changes through Better Auth and the real browser session.
 |---|---|---|
 | 1 | User can change password | Sign in, change the password, sign out, verify the old password is rejected, then sign in with the new password. |
 
+### Account deletion
+
+**File:** `specs/settings-delete-account.spec.ts` | **Priority:** P0
+
+Verifies the `enableDeleteAccount` journey end to end: the account row and its
+session are both removed, and cancelling leaves everything intact.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | User can delete the account | Sign in, open `/settings/security`, open the confirmation dialog, confirm, verify the redirect to the landing page, verify `/dashboard` now redirects to login, and verify the D1 user row is gone. |
+| 2 | Cancelling keeps the account | Open the confirmation dialog, cancel it, verify the session still reaches `/dashboard` and the D1 user row still exists. |
+
 ## 7. File Settings
 
 **File:** `specs/settings-files.spec.ts` | **Priority:** P0

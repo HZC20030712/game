@@ -74,13 +74,17 @@ export function DeleteAccountCard() {
         )}
       </CardContent>
       <CardFooter className="mt-2 px-6 py-4 flex justify-end items-center bg-muted rounded-none">
-        <Button variant="destructive" onClick={() => setShowConfirmation(true)}>
+        <Button
+          variant="destructive"
+          data-testid="delete-account-trigger"
+          onClick={() => setShowConfirmation(true)}
+        >
           {m.settings_security_delete_account_button()}
         </Button>
       </CardFooter>
 
       <AlertDialog open={showConfirmation} onOpenChange={setShowConfirmation}>
-        <AlertDialogContent>
+        <AlertDialogContent data-testid="delete-account-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-destructive">
               {m.settings_security_delete_account_confirm_title()}
@@ -92,12 +96,14 @@ export function DeleteAccountCard() {
           <AlertDialogFooter className="flex justify-end gap-3">
             <Button
               variant="outline"
+              data-testid="delete-account-cancel"
               onClick={() => setShowConfirmation(false)}
             >
               {m.settings_security_delete_account_cancel()}
             </Button>
             <Button
               variant="destructive"
+              data-testid="delete-account-confirm"
               onClick={handleDeleteAccount}
               disabled={isDeleting}
             >
