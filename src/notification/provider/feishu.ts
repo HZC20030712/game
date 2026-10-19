@@ -7,11 +7,12 @@ import type {
 
 /**
  * Send a message to Feishu via webhook.
+ * @returns whether the webhook accepted the message
  */
 async function sendMessage(
   webhookUrl: string,
   body: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   const response = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -22,7 +23,9 @@ async function sendMessage(
       'Failed to send Feishu message:',
       response.statusText
     );
+    return false;
   }
+  return true;
 }
 
 export class FeishuProvider implements NotificationProvider {
@@ -43,12 +46,13 @@ export class FeishuProvider implements NotificationProvider {
   ): Promise<void> {
     const { sessionId, customerId, userName, amount } = params;
     try {
-      await sendMessage(this.webhookUrl, {
+      const accepted = await sendMessage(this.webhookUrl, {
         msg_type: 'text',
         content: {
           text: `🎉 New Purchase\nUsername: ${userName}\nAmount: $${amount.toFixed(2)}\nCustomer ID: ${customerId}\nSession ID: ${sessionId}`,
         },
       });
+      if (!accepted) return;
       logOperationalEvent.log(
         `Successfully sent Feishu notification for user ${userName}`
       );
