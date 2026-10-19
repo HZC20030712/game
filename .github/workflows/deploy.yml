@@ -57,6 +57,12 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Locale keys
+        run: pnpm locale:check
+
+      - name: Unused code and dependencies
+        run: pnpm knip
+
       # The test command generates the locale modules required by unit tests.
       - name: Unit tests
         run: pnpm test
