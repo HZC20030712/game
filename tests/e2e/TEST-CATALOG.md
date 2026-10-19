@@ -44,8 +44,8 @@ explicitly provisioned.
 Playwright starts Vite on the configured `PORT` and points both Wrangler
 migrations and the Cloudflare Vite plugin at the same isolated local state.
 This keeps E2E data separate from the developer's `.wrangler/state` database.
-`pnpm check` runs lint, unit tests (including locale generation), the production
-build, type checking, and the local E2E suite.
+`pnpm check` runs lint, locale key parity, unit tests (including locale
+generation), the production build, type checking, and the local E2E suite.
 `pnpm check:production` (also available as `pnpm e2e:production`) separately
 builds the app and runs a smaller smoke suite against local Cloudflare Vite preview so production SSR and API output are covered too.
 It does not deploy the application or test a live site.
