@@ -344,6 +344,8 @@ export const generateAiImage = createServerFn({ method: 'POST' })
     const result = await generateImage({
       adapter,
       prompt: data.prompt,
+      // TanStack AI 1.0 requires a threadId (AG-UI / persistence key).
+      threadId: crypto.randomUUID(),
       ...(modelOptions ? { modelOptions } : {}),
     });
 
@@ -381,6 +383,8 @@ export const editAiImage = createServerFn({ method: 'POST' })
     const result = await generateImage({
       adapter,
       prompt: data.prompt,
+      // TanStack AI 1.0 requires a threadId (AG-UI / persistence key).
+      threadId: crypto.randomUUID(),
       modelOptions: { image_urls: [dataUrl] },
     });
 
