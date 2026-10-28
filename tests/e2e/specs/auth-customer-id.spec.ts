@@ -6,8 +6,9 @@ import {
   updateE2EUser,
 } from '../fixtures/auth';
 import { createE2EUser, E2E_TEST_SECRET } from '../fixtures/test-data';
+import { getE2EOrigin } from '../fixtures/origin';
 
-const origin = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
+const origin = getE2EOrigin();
 
 async function readUser(request: APIRequestContext, email: string) {
   const response = await request.get('/api/e2e/users', {

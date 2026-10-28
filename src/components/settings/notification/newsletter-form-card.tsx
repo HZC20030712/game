@@ -107,6 +107,7 @@ export function NewsletterFormCard({ className }: NewsletterFormCardProps) {
                     )}
                     <FormControl>
                       <Switch
+                        data-testid="newsletter-subscribe-switch"
                         checked={field.value}
                         onCheckedChange={(checked) => {
                           field.onChange(checked);

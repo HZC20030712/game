@@ -19,7 +19,7 @@
     "test": "pnpm locale:compile && vitest run",
     "test:watch": "pnpm locale:compile && vitest",
     "knip": "knip",
-    "check": "pnpm lint && pnpm test && pnpm build && pnpm typecheck && pnpm e2e",
+    "check": "pnpm lint && pnpm locale:check && pnpm test && pnpm build && pnpm typecheck && pnpm e2e",
     "check:production": "pnpm e2e:production",
     "lint": "biome check",
     "typecheck": "pnpm locale:compile && pnpm content:build && tsc --noEmit",

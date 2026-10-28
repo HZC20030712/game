@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { getE2EOrigin } from './origin';
 import { E2E_TEST_SECRET, type E2EUser, createE2EUser } from './test-data';
 
 const e2eHeaders = {
@@ -18,7 +19,7 @@ export async function registerE2EUser(
   overrides: Partial<E2EUser> = {}
 ) {
   const user = createE2EUser(overrides);
-  const origin = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000';
+  const origin = getE2EOrigin();
   const response = await request.post('/api/auth/sign-up/email', {
     headers: {
       Origin: origin,

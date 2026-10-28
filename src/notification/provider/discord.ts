@@ -9,11 +9,12 @@ import type {
 
 /**
  * Send a message to Discord via webhook.
+ * @returns whether the webhook accepted the message
  */
 async function sendMessage(
   webhookUrl: string,
   body: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   const response = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -24,7 +25,9 @@ async function sendMessage(
       'Failed to send Discord message:',
       response.statusText
     );
+    return false;
   }
+  return true;
 }
 
 export class DiscordProvider implements NotificationProvider {
@@ -71,7 +74,8 @@ export class DiscordProvider implements NotificationProvider {
         ],
       };
       if (this.avatarUrl) body.avatar_url = this.avatarUrl;
-      await sendMessage(this.webhookUrl, body);
+      const accepted = await sendMessage(this.webhookUrl, body);
+      if (!accepted) return;
       logOperationalEvent.log(
         `Successfully sent Discord notification for user ${userName}`
       );

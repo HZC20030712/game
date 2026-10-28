@@ -44,8 +44,8 @@ explicitly provisioned.
 Playwright starts Vite on the configured `PORT` and points both Wrangler
 migrations and the Cloudflare Vite plugin at the same isolated local state.
 This keeps E2E data separate from the developer's `.wrangler/state` database.
-`pnpm check` runs lint, unit tests (including locale generation), the production
-build, type checking, and the local E2E suite.
+`pnpm check` runs lint, locale key parity, unit tests (including locale
+generation), the production build, type checking, and the local E2E suite.
 `pnpm check:production` (also available as `pnpm e2e:production`) separately
 builds the app and runs a smaller smoke suite against local Cloudflare Vite preview so production SSR and API output are covered too.
 It does not deploy the application or test a live site.
@@ -130,6 +130,21 @@ Subscription status and unsubscribe require a verified session. Client-supplied
 email addresses cannot select another user's subscription; operations and cache
 invalidation use the authenticated user's database email.
 
+### Newsletter subscription UI
+
+**File:** `specs/settings-newsletter.spec.ts` | **Priority:** P1
+
+Verifies the subscribe/unsubscribe journey through the signed-in settings UI and
+the public waitlist form. Local E2E runs without provider credentials, so the
+newsletter module tracks subscriptions in process memory when Vite runs in `e2e`
+mode; the journey is real (server functions, cache invalidation, persisted state)
+but no external provider is contacted.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | User subscribes and unsubscribes | Sign in, open `/settings/notifications`, verify the switch starts off (signup auto-subscribe is skipped in E2E mode), toggle it on, toggle it off, toggle it on again, reload, and verify the persisted on state. |
+| 2 | Waitlist subscribes an address | Open `/waitlist`, submit a test address, verify the request succeeds and the form resets. |
+
 ### MailCheap newsletter provider
 
 **Files:** `tests/unit/newsletter-mailcheap.test.ts`, `tests/unit/newsletter-provider.test.ts`, `tests/unit/newsletter-mailcheap-redirects.test.ts` | **Priority:** P1
@@ -172,6 +187,18 @@ Verifies credential changes through Better Auth and the real browser session.
 | # | Test name | Flow |
 |---|---|---|
 | 1 | User can change password | Sign in, change the password, sign out, verify the old password is rejected, then sign in with the new password. |
+
+### Account deletion
+
+**File:** `specs/settings-delete-account.spec.ts` | **Priority:** P0
+
+Verifies the `enableDeleteAccount` journey end to end: the account row and its
+session are both removed, and cancelling leaves everything intact.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | User can delete the account | Sign in, open `/settings/security`, open the confirmation dialog, confirm, verify the redirect to the landing page, verify `/dashboard` now redirects to login, and verify the D1 user row is gone. |
+| 2 | Cancelling keeps the account | Open the confirmation dialog, cancel it, verify the session still reaches `/dashboard` and the D1 user row still exists. |
 
 ## 7. File Settings
 
