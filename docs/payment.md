@@ -16,7 +16,7 @@ All functions in `src/api/payment.ts` use `authApiMiddleware`.
 
 - `createCheckoutSession` — create a checkout session for the current user; returns `{ url, id }`. Adds `userId` and `userName` to the checkout metadata, plus a server-generated `paymentReference` for hosted post-checkout providers.
 - `createCustomerPortalSession` — create a billing portal session: Stripe Customer Portal, Creem customer portal, or Waffo's shared consumer portal URL. Requires `user.customerId` unless the provider sets `requiresCustomerId = false` (Waffo).
-- `getCurrentPlan` — current plan and subscription for the current user. A completed Lifetime payment wins over subscriptions; otherwise the latest `active`/`trialing` subscription; otherwise the free plan.
+- `getCurrentPlan` — current plan and subscription for the current user. A completed Lifetime payment wins over subscriptions; otherwise the latest `active`/`trialing` subscription; otherwise the free plan. The separate `billingSubscription` field retains the latest manageable subscription, including `past_due` and `unpaid`, without granting paid entitlement. Billing keeps the original subscription and portal action visible so the customer can recover payment; it does not offer a new upgrade in place of that recovery action.
 - `checkPaymentCompletion` — whether the current user's payment for a Stripe Checkout Session ID or hosted-provider order reference is paid.
 
 Client-supplied Checkout success/cancel URLs and Customer Portal return URLs

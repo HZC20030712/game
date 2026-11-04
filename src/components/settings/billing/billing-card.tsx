@@ -41,10 +41,23 @@ export function BillingCard() {
   } = useCurrentPlan(!!currentUser?.id);
   const currentPlan = paymentData?.currentPlan ?? null;
   const subscription = paymentData?.subscription ?? null;
+  const billingSubscription = paymentData?.billingSubscription;
+  const overdueSubscription =
+    billingSubscription?.status === 'past_due' ||
+    billingSubscription?.status === 'unpaid'
+      ? billingSubscription
+      : null;
   const isLifetimeMember = currentPlan?.isLifetime ?? false;
   // Resolve display name from config (fallback to plan id or "Free")
   const plansRecord = getPricePlans();
   const plans = Object.values(plansRecord);
+  const overduePlan = overdueSubscription
+    ? plans.find((plan) =>
+        plan.prices.some(
+          (price) => price.priceId === overdueSubscription.priceId
+        )
+      )
+    : null;
   const currentPlanWithName = currentPlan
     ? (plans.find((p) => p.id === currentPlan.id) ?? currentPlan)
     : null;
@@ -112,7 +125,7 @@ export function BillingCard() {
     );
   }
   // No plan: show noPlan message and upgrade CTA in footer (right-aligned)
-  if (!currentPlanWithName) {
+  if (!currentPlanWithName && !overdueSubscription) {
     return (
       <Card className={cardClass}>
         <CardHeader>
@@ -131,6 +144,7 @@ export function BillingCard() {
         <CardFooter className={footerClass}>
           <Link
             to={Routes.Pricing}
+            data-testid="billing-upgrade-plan"
             className={buttonVariants({ variant: 'default' })}
           >
             {m.settings_billing_card_upgrade_plan()}
@@ -185,8 +199,28 @@ export function BillingCard() {
             )}
         </div>
 
+        {overdueSubscription && (
+          <div data-testid="billing-payment-recovery" className="space-y-2">
+            <div className="flex items-center gap-3">
+              <span className="font-medium">
+                {overduePlan?.name ??
+                  overduePlan?.id ??
+                  overdueSubscription.priceId}
+              </span>
+              <Badge variant="destructive">
+                {overdueSubscription.status === 'past_due'
+                  ? m.settings_billing_card_status_past_due()
+                  : m.settings_billing_card_status_unpaid()}
+              </Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {m.settings_billing_card_payment_required()}
+            </p>
+          </div>
+        )}
+
         {/* Free plan hint */}
-        {isFreePlan && (
+        {isFreePlan && !overdueSubscription && (
           <div className="text-sm text-muted-foreground">
             {m.settings_billing_card_free_plan_message()}
           </div>
@@ -223,10 +257,18 @@ export function BillingCard() {
         )}
       </CardContent>
       <CardFooter className={footerClass}>
+        {/* Unpaid subscriptions retain their billing recovery action. */}
+        {overdueSubscription && currentUser && (
+          <CustomerPortalButton returnUrl={undefined}>
+            {m.settings_billing_card_manage_subscription()}
+          </CustomerPortalButton>
+        )}
+
         {/* Free: show upgrade button */}
-        {isFreePlan && (
+        {isFreePlan && !overdueSubscription && (
           <Link
             to={Routes.Pricing}
+            data-testid="billing-upgrade-plan"
             className={buttonVariants({ variant: 'default' })}
           >
             {m.settings_billing_card_upgrade_plan()}
@@ -234,18 +276,21 @@ export function BillingCard() {
         )}
 
         {/* Lifetime: show manage billing */}
-        {isLifetimeMember && currentUser && (
+        {isLifetimeMember && !overdueSubscription && currentUser && (
           <CustomerPortalButton returnUrl={undefined}>
             {m.settings_billing_card_manage_billing()}
           </CustomerPortalButton>
         )}
 
         {/* Subscription: show manage subscription (only when not free and not lifetime) */}
-        {!isFreePlan && !isLifetimeMember && currentUser && (
-          <CustomerPortalButton returnUrl={undefined}>
-            {m.settings_billing_card_manage_subscription()}
-          </CustomerPortalButton>
-        )}
+        {!isFreePlan &&
+          !isLifetimeMember &&
+          !overdueSubscription &&
+          currentUser && (
+            <CustomerPortalButton returnUrl={undefined}>
+              {m.settings_billing_card_manage_subscription()}
+            </CustomerPortalButton>
+          )}
       </CardFooter>
     </Card>
   );

@@ -799,5 +799,8 @@
   "ui_query_load_error": "Could not load this list. Please try again.",
   "ui_query_refresh_error": "Could not refresh this list. Previously loaded data is still shown.",
   "ui_query_retry": "Retry",
-  "ui_query_unauthorized": "Your session has expired. Sign in again to load this list."
+  "ui_query_unauthorized": "Your session has expired. Sign in again to load this list.",
+  "settings_billing_card_status_past_due": "Past due",
+  "settings_billing_card_status_unpaid": "Unpaid",
+  "settings_billing_card_payment_required": "Your subscription requires payment. Manage your subscription to update your payment method."
 }

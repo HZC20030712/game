@@ -524,3 +524,12 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - HTTP 401 and 403 expose their respective authentication/permission error state.
 - A failed background refresh retains previously loaded rows and allows retry;
   user-scoped cache isolation remains intact.
+
+## Overdue subscription recovery
+
+- Past-due and unpaid subscriptions remain manageable from billing without
+  granting paid entitlement. The original plan and a portal action remain visible.
+- Recovery to an active paid subscription restores entitlement; another account
+  does not inherit the overdue subscription or its management action.
+- Local tests mock the external portal response; provider authorization and
+  portal URL handling are covered by dedicated unit tests.
