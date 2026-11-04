@@ -1,6 +1,7 @@
 import { getMessageList } from '@/lib/locale';
 import { m } from '@/locale/paraglide/messages';
 import { clientEnv } from '@/env/client';
+import { createPaymentConfig } from '@/config/payment';
 import type { WebsiteConfig } from '../types';
 import {
   DEFAULT_ALLOWED_TYPES,
@@ -10,38 +11,7 @@ import {
   DEFAULT_USER_FILES_FOLDER,
 } from '@/storage/constants';
 
-// Payment provider controlled by env var: 'stripe' | 'creem' | 'waffo' | '' (empty means disabled)
-const paymentProvider = clientEnv.VITE_PAYMENT_PROVIDER;
-const isPaymentEnabled = paymentProvider !== '';
-// Price/product IDs per provider; add a new row when adding a provider
-const providerPriceIds = {
-  stripe: {
-    proMonthly: clientEnv.VITE_STRIPE_PRICE_PRO_MONTHLY,
-    proYearly: clientEnv.VITE_STRIPE_PRICE_PRO_YEARLY,
-    lifetime: clientEnv.VITE_STRIPE_PRICE_LIFETIME,
-  },
-  creem: {
-    proMonthly: clientEnv.VITE_CREEM_PRODUCT_PRO_MONTHLY,
-    proYearly: clientEnv.VITE_CREEM_PRODUCT_PRO_YEARLY,
-    lifetime: clientEnv.VITE_CREEM_PRODUCT_LIFETIME,
-  },
-  waffo: {
-    proMonthly: clientEnv.VITE_WAFFO_PRODUCT_PRO_MONTHLY,
-    proYearly: clientEnv.VITE_WAFFO_PRODUCT_PRO_YEARLY,
-    lifetime: clientEnv.VITE_WAFFO_PRODUCT_LIFETIME,
-  },
-} satisfies Record<
-  Exclude<typeof paymentProvider, ''>,
-  Record<'proMonthly' | 'proYearly' | 'lifetime', string | undefined>
->;
-const activePriceIds = isPaymentEnabled
-  ? providerPriceIds[paymentProvider]
-  : undefined;
-const priceIds = {
-  proMonthly: activePriceIds?.proMonthly ?? '',
-  proYearly: activePriceIds?.proYearly ?? '',
-  lifetime: activePriceIds?.lifetime ?? '',
-};
+const paymentConfig = createPaymentConfig(clientEnv);
 
 /**
  * Website config
@@ -114,15 +84,11 @@ export const websiteConfig: WebsiteConfig = {
     userFilesFolder: DEFAULT_USER_FILES_FOLDER,
   },
   payment: {
-    enable: isPaymentEnabled,
-    provider: isPaymentEnabled ? paymentProvider : undefined,
+    ...paymentConfig,
     price: {
       plans: {
         free: {
-          id: 'free',
-          prices: [],
-          isFree: true,
-          isLifetime: false,
+          ...paymentConfig.price.plans.free,
           get name() {
             return m.pricing_plans_free_name();
           },
@@ -137,26 +103,7 @@ export const websiteConfig: WebsiteConfig = {
           },
         },
         pro: {
-          id: 'pro',
-          prices: [
-            {
-              type: 'subscription',
-              priceId: priceIds.proMonthly,
-              amount: 990,
-              currency: 'USD',
-              interval: 'month',
-            },
-            {
-              type: 'subscription',
-              priceId: priceIds.proYearly,
-              amount: 9900,
-              currency: 'USD',
-              interval: 'year',
-            },
-          ],
-          isFree: false,
-          isLifetime: false,
-          popular: true,
+          ...paymentConfig.price.plans.pro,
           get name() {
             return m.pricing_plans_pro_name();
           },
@@ -171,18 +118,7 @@ export const websiteConfig: WebsiteConfig = {
           },
         },
         lifetime: {
-          id: 'lifetime',
-          prices: [
-            {
-              type: 'one_time',
-              priceId: priceIds.lifetime,
-              amount: 19900,
-              currency: 'USD',
-              allowPromotionCode: true,
-            },
-          ],
-          isFree: false,
-          isLifetime: true,
+          ...paymentConfig.price.plans.lifetime,
           get name() {
             return m.pricing_plans_lifetime_name();
           },

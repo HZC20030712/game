@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { paymentConfigValidation } from './src/config/payment-build';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
@@ -29,6 +30,7 @@ const config = defineConfig({
     },
   },
   plugins: [
+    paymentConfigValidation(),
     devtools({
       eventBusConfig: {
         port: 0,
