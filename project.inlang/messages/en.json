@@ -794,5 +794,10 @@
   "ai_web_search_sample_3": "What are some easy healthy dinner recipes that take under 30 minutes?",
   "ai_web_search_title": "Web search",
   "nav_ai_web_search_description": "Search the web",
-  "nav_ai_web_search_title": "Web search"
+  "nav_ai_web_search_title": "Web search",
+  "ui_query_forbidden": "You do not have permission to load this list.",
+  "ui_query_load_error": "Could not load this list. Please try again.",
+  "ui_query_refresh_error": "Could not refresh this list. Previously loaded data is still shown.",
+  "ui_query_retry": "Retry",
+  "ui_query_unauthorized": "Your session has expired. Sign in again to load this list."
 }

@@ -1,3 +1,4 @@
+import { fetchList } from '@/lib/list-query-error';
 import { privateQueryKey } from '@/auth/private-query-cache';
 import { usePrivateUserId } from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
@@ -58,6 +59,7 @@ export function useUsers(
           : undefined;
       return listUsers({
         signal,
+        fetch: fetchList,
         data: {
           pageIndex,
           pageSize,

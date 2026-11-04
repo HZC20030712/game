@@ -1,3 +1,4 @@
+import { QueryError } from '@/components/shared/query-error';
 import { m } from '@/locale/paraglide/messages';
 import { ApiKeysTable } from '@/components/settings/apikeys/apikeys-table';
 import {
@@ -10,7 +11,10 @@ import { useState } from 'react';
 export function ApiKeysPageContent() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
-  const { data, isLoading } = useApiKeys(page, pageSize);
+  const { data, isLoading, isError, error, isFetching, refetch } = useApiKeys(
+    page,
+    pageSize
+  );
   const createMutation = useCreateApiKey();
   const deleteMutation = useDeleteApiKey();
   const handleCreate = (name: string) =>
@@ -50,6 +54,16 @@ export function ApiKeysPageContent() {
       pageIndex={page}
       pageSize={pageSize}
       loading={isLoading}
+      error={
+        isError ? (
+          <QueryError
+            error={error}
+            hasData={data !== undefined}
+            retry={() => void refetch()}
+            retrying={isFetching}
+          />
+        ) : undefined
+      }
       creating={createMutation.isPending}
       onPageChange={setPage}
       onPageSizeChange={(size) => {

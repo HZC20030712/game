@@ -1,3 +1,4 @@
+import { ListQueryError } from '@/lib/list-query-error';
 import { usePrivateUserId } from '@/hooks/use-private-user';
 import {
   privateQueryKey,
@@ -30,7 +31,7 @@ export function useApiKeys(pageIndex: number, pageSize: number) {
       });
 
       if (result.error) {
-        throw new Error(result.error.message || 'Failed to fetch API keys');
+        throw new ListQueryError(result.error.status);
       }
 
       const items = result.data?.apiKeys ?? [];

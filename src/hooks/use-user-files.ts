@@ -1,3 +1,4 @@
+import { fetchList } from '@/lib/list-query-error';
 import { usePrivateUserId } from '@/hooks/use-private-user';
 import {
   privateQueryKey,
@@ -27,7 +28,11 @@ export function useUserFiles(pageIndex: number, pageSize: number) {
   return useQuery({
     queryKey: userFilesKeys.list(userId, { pageIndex, pageSize }),
     queryFn: ({ signal }) =>
-      listUserFiles({ data: { pageIndex, pageSize }, signal }),
+      listUserFiles({
+        data: { pageIndex, pageSize },
+        signal,
+        fetch: fetchList,
+      }),
     enabled: !!userId,
     placeholderData: (data, query) => keepPreviousUserData(userId, data, query),
   });

@@ -794,5 +794,10 @@
   "ai_web_search_sample_3": "有哪些半小时内能做好的简单健康晚餐食谱？",
   "ai_web_search_title": "Web 搜索",
   "nav_ai_web_search_description": "搜索网页内容",
-  "nav_ai_web_search_title": "Web 搜索"
+  "nav_ai_web_search_title": "Web 搜索",
+  "ui_query_forbidden": "你没有权限加载此列表。",
+  "ui_query_load_error": "无法加载列表，请重试。",
+  "ui_query_refresh_error": "无法刷新列表，当前显示的是此前加载的数据。",
+  "ui_query_retry": "重试",
+  "ui_query_unauthorized": "登录已过期，请重新登录后加载列表。"
 }

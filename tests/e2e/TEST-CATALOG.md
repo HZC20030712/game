@@ -516,3 +516,11 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Group controls work with Enter/Space without Base UI button warnings.
 - Navigation, language changes and switching to desktop close the menu;
   theme and authentication controls remain usable.
+
+## List failure recovery
+
+- Files, API keys and admin users distinguish initial request failure from a
+  successful empty list. Retry recovers after the endpoint becomes available.
+- HTTP 401 and 403 expose their respective authentication/permission error state.
+- A failed background refresh retains previously loaded rows and allows retry;
+  user-scoped cache isolation remains intact.
