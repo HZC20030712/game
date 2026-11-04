@@ -5,6 +5,8 @@ import type { WebsiteConfig } from '../types';
 import {
   DEFAULT_ALLOWED_TYPES,
   DEFAULT_MAX_FILE_SIZE,
+  DEFAULT_MAX_FILES_PER_USER,
+  DEFAULT_MAX_BYTES_PER_USER,
   DEFAULT_USER_FILES_FOLDER,
 } from '@/storage/constants';
 
@@ -106,6 +108,8 @@ export const websiteConfig: WebsiteConfig = {
     enable: true,
     provider: 'r2',
     maxFileSize: DEFAULT_MAX_FILE_SIZE,
+    maxFilesPerUser: DEFAULT_MAX_FILES_PER_USER,
+    maxBytesPerUser: DEFAULT_MAX_BYTES_PER_USER,
     allowedTypes: DEFAULT_ALLOWED_TYPES,
     userFilesFolder: DEFAULT_USER_FILES_FOLDER,
   },

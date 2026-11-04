@@ -243,6 +243,23 @@ download endpoint, including TanStack Server Function CSRF protection.
 - A normal authenticated upload, download and deletion still succeeds after an
   oversized request is rejected.
 
+### Public file ownership and shared quotas
+
+**Files:** `specs/settings-files-public.spec.ts`, `tests/unit/storage-quota.test.ts`
+
+- Upload an avatar, then return to a previously loaded Files page. Verify the
+  new upload is listed, readable without authentication, and deletable by its
+  owner. Verify another user's public file cannot be deleted.
+- Public avatars and private uploads share each user's file-count and byte
+  limits. Reject uploads before contacting R2 when either limit would be
+  exceeded. Exact byte limits are allowed, and other users have separate usage.
+- Serialize quota checks and uploads so concurrent requests cannot exceed the
+  limit. Successful deletion releases capacity; failed deletion retains usage.
+- Each quota accepts -1 for unlimited usage independently; the other finite
+  limit and zero allowances still apply. Ownership is recorded with both limits off.
+- Quota boundary and concurrent-request cases use SQLite and mocked storage
+  through the application handlers, without creating hundreds of real objects.
+
 ## 8. Production Worker Smoke Test
 
 **File:** `production/production-smoke.spec.ts` | **Priority:** P0
