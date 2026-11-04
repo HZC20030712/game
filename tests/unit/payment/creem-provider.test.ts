@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -33,6 +34,7 @@ vi.mock('@/notification', () => ({
 
 import { CreemProvider } from '@/payment/provider/creem';
 import { user } from '@/db/auth.schema';
+import { sendPaymentNotification } from '@/notification';
 
 const WEBHOOK_SECRET = 'whsec_test';
 const SUBSCRIPTION_TIMESTAMP = '2026-09-05T00:00:00.000Z';
@@ -87,6 +89,51 @@ async function dispatchSubscriptionEvent(eventType: string) {
     .update(payload)
     .digest('hex');
   await new CreemProvider().handleWebhookEvent(payload, signature);
+}
+
+function createCheckoutPayload(billingType: 'onetime' | 'recurring'): string {
+  const timestamp = '2026-09-05T00:00:00.000Z';
+  return JSON.stringify({
+    id: 'evt_checkout_completed',
+    eventType: 'checkout.completed',
+    created_at: Date.parse(timestamp),
+    object: {
+      id: 'CHK_test',
+      mode: 'test',
+      object: 'checkout',
+      status: 'completed',
+      request_id: 'checkout_dedup_key',
+      metadata: {
+        paymentReference: 'checkout_ref',
+        userId: 'user_buyer',
+      },
+      product: {
+        id: 'PROD_lifetime',
+        mode: 'test',
+        object: 'product',
+        name: 'Lifetime',
+        description: 'Lifetime plan',
+        price: 19900,
+        currency: 'USD',
+        billing_type: billingType,
+        billing_period: billingType === 'recurring' ? 'every-month' : 'once',
+        status: 'active',
+        tax_mode: 'inclusive',
+        tax_category: 'saas',
+        created_at: timestamp,
+        updated_at: timestamp,
+      },
+      customer: {
+        id: 'cus_creem_buyer',
+        mode: 'test',
+        object: 'customer',
+        email: 'buyer@example.com',
+        country: 'US',
+        created_at: timestamp,
+        updated_at: timestamp,
+      },
+    },
+  });
 }
 
 describe('Creem provider boundary', () => {
@@ -162,48 +209,7 @@ describe('Creem provider boundary', () => {
     const values = vi.fn().mockResolvedValue(undefined);
     dbMocks.update.mockReturnValue({ set });
     dbMocks.insert.mockReturnValue({ values });
-    const timestamp = '2026-09-05T00:00:00.000Z';
-    const payload = JSON.stringify({
-      id: 'evt_checkout_completed',
-      eventType: 'checkout.completed',
-      created_at: Date.parse(timestamp),
-      object: {
-        id: 'CHK_test',
-        mode: 'test',
-        object: 'checkout',
-        status: 'completed',
-        request_id: 'checkout_dedup_key',
-        metadata: {
-          paymentReference: 'checkout_ref',
-          userId: 'user_buyer',
-        },
-        product: {
-          id: 'PROD_lifetime',
-          mode: 'test',
-          object: 'product',
-          name: 'Lifetime',
-          description: 'Lifetime plan',
-          price: 19900,
-          currency: 'USD',
-          billing_type: 'onetime',
-          billing_period: 'once',
-          status: 'active',
-          tax_mode: 'inclusive',
-          tax_category: 'saas',
-          created_at: timestamp,
-          updated_at: timestamp,
-        },
-        customer: {
-          id: 'cus_creem_buyer',
-          mode: 'test',
-          object: 'customer',
-          email: 'buyer@example.com',
-          country: 'US',
-          created_at: timestamp,
-          updated_at: timestamp,
-        },
-      },
-    });
+    const payload = createCheckoutPayload('onetime');
     const signature = createHmac('sha256', WEBHOOK_SECRET)
       .update(payload)
       .digest('hex');
@@ -230,6 +236,73 @@ describe('Creem provider boundary', () => {
         sessionId: 'checkout_ref',
       })
     );
+  });
+
+  describe.each([
+    'onetime',
+    'recurring',
+  ] as const)('%s checkout replay', (billingType) => {
+    async function dispatchCheckout() {
+      const payload = createCheckoutPayload(billingType);
+      const signature = createHmac('sha256', WEBHOOK_SECRET)
+        .update(payload)
+        .digest('hex');
+      await new CreemProvider().handleWebhookEvent(payload, signature);
+    }
+
+    beforeEach(() => {
+      dbMocks.update.mockReturnValue({
+        set: vi
+          .fn()
+          .mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      });
+    });
+
+    test.each([
+      false,
+      true,
+    ])('acknowledges duplicate insert (wrapped: %s)', async (wrapped) => {
+      const cause = new Error(
+        'D1_ERROR: UNIQUE constraint failed: payment.invoice_id'
+      );
+      const error = wrapped
+        ? new DrizzleQueryError('insert into payment ...', [], cause)
+        : cause;
+      const values = vi.fn().mockRejectedValueOnce(error);
+      dbMocks.insert.mockReturnValue({ values });
+
+      await expect(dispatchCheckout()).resolves.toBeUndefined();
+
+      expect(values).toHaveBeenCalledOnce();
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      'D1_ERROR: FOREIGN KEY constraint failed',
+      'D1_ERROR: database is locked during unique lookup',
+    ])('retries a wrapped database error: %s', async (message) => {
+      const values = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new DrizzleQueryError(
+            'insert into payment ...',
+            [],
+            new Error(message)
+          )
+        )
+        .mockResolvedValueOnce(undefined);
+      dbMocks.insert.mockReturnValue({ values });
+
+      await expect(dispatchCheckout()).rejects.toThrow(
+        'Failed to handle Creem webhook event'
+      );
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+      await expect(dispatchCheckout()).resolves.toBeUndefined();
+      expect(values).toHaveBeenCalledTimes(2);
+      expect(sendPaymentNotification).toHaveBeenCalledTimes(
+        billingType === 'onetime' ? 1 : 0
+      );
+    });
   });
 
   test('rejects an invalid signature with a typed error', async () => {

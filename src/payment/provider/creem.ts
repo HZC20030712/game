@@ -2,7 +2,10 @@ import { getDb } from '@/db';
 import { payment } from '@/db/app.schema';
 import { user } from '@/db/auth.schema';
 import { sendPaymentNotification } from '@/notification';
-import { InvalidWebhookSignatureError } from '@/payment/errors';
+import {
+  InvalidWebhookSignatureError,
+  isUniqueConstraintError,
+} from '@/payment/errors';
 import { Creem } from 'creem';
 import type {
   CheckoutEntity,
@@ -814,10 +817,7 @@ export class CreemProvider implements PaymentProvider {
         '<< Created Creem one-time payment record success'
       );
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.toLowerCase().includes('unique constraint')
-      ) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           '<< One-time payment record already exists, skipping'
         );
@@ -879,10 +879,7 @@ export class CreemProvider implements PaymentProvider {
         '<< Created Creem subscription payment record success'
       );
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.toLowerCase().includes('unique constraint')
-      ) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           '<< Subscription payment record already exists, skipping'
         );

@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -72,6 +73,7 @@ vi.mock('@/lib/price-plan', () => ({
 }));
 
 import { WaffoProvider } from '@/payment/provider/waffo';
+import { sendPaymentNotification } from '@/notification';
 
 describe('Waffo provider boundary', () => {
   beforeEach(() => {
@@ -585,37 +587,74 @@ describe('Waffo provider boundary', () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  test('swallows duplicate one-time payment (unique violation) on webhook replay', async () => {
-    mocks.verifyWebhook.mockReturnValue({
-      id: 'delivery_dup',
-      eventId: 'PAY_dup',
-      eventType: 'order.completed',
-      mode: 'test',
-      data: {
-        orderId: 'ORD_dup',
-        buyerEmail: 'buyer@example.com',
-        currency: 'USD',
-        amount: '19.00',
-        taxAmount: '0.00',
-        productName: 'Pro Monthly',
-        paymentId: 'PAY_dup',
-        orderMetadata: {
-          planId: 'pro',
-          priceId: 'PROD_monthly',
-          userId: 'user_123',
+  describe.each([
+    'order.completed',
+    'subscription.activated',
+  ])('%s replay', (eventType) => {
+    beforeEach(() => {
+      mocks.verifyWebhook.mockReturnValue({
+        id: 'delivery_dup',
+        eventId: 'PAY_dup',
+        eventType,
+        mode: 'test',
+        data: {
+          orderId: 'ORD_dup',
+          buyerEmail: 'buyer@example.com',
+          currency: 'USD',
+          amount: '19.00',
+          taxAmount: '0.00',
+          productName: 'Pro Monthly',
+          paymentId: 'PAY_dup',
+          orderMetadata: {
+            planId: 'pro',
+            priceId: 'PROD_monthly',
+            userId: 'user_123',
+          },
         },
-      },
+      });
     });
-    mocks.values.mockRejectedValueOnce(
-      new Error('D1_ERROR: UNIQUE constraint failed: payment.id')
-    );
 
-    await expect(
-      new WaffoProvider().handleWebhookEvent(
-        '{"eventType":"order.completed"}',
+    async function dispatchEvent() {
+      await new WaffoProvider().handleWebhookEvent(
+        JSON.stringify({ eventType }),
         'signed'
-      )
-    ).resolves.toBeUndefined();
+      );
+    }
+
+    test.each([
+      false,
+      true,
+    ])('acknowledges duplicate insert (wrapped: %s)', async (wrapped) => {
+      const cause = new Error('D1_ERROR: UNIQUE constraint failed: payment.id');
+      mocks.values.mockRejectedValueOnce(
+        wrapped
+          ? new DrizzleQueryError('insert into payment ...', [], cause)
+          : cause
+      );
+
+      await expect(dispatchEvent()).resolves.toBeUndefined();
+      expect(mocks.values).toHaveBeenCalledOnce();
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      'D1_ERROR: FOREIGN KEY constraint failed',
+      'D1_ERROR: database is locked during unique lookup',
+    ])('retries a wrapped database error: %s', async (message) => {
+      mocks.values.mockRejectedValueOnce(
+        new DrizzleQueryError('insert into payment ...', [], new Error(message))
+      );
+
+      await expect(dispatchEvent()).rejects.toThrow(
+        'Failed to handle Waffo webhook event'
+      );
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+      await expect(dispatchEvent()).resolves.toBeUndefined();
+      expect(mocks.values).toHaveBeenCalledTimes(2);
+      expect(sendPaymentNotification).toHaveBeenCalledTimes(
+        eventType === 'order.completed' ? 1 : 0
+      );
+    });
   });
 
   test('returns the shared hosted portal URL for createCustomerPortal', async () => {

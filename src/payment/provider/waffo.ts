@@ -12,7 +12,10 @@ import { getDb } from '@/db';
 import { payment } from '@/db/app.schema';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
 import { sendPaymentNotification } from '@/notification';
-import { InvalidWebhookSignatureError } from '@/payment/errors';
+import {
+  InvalidWebhookSignatureError,
+  isUniqueConstraintError,
+} from '@/payment/errors';
 import type {
   CheckoutResult,
   CreateCheckoutParams,
@@ -336,7 +339,7 @@ export class WaffoProvider implements PaymentProvider {
         amount: Number(data.amount),
       });
     } catch (error) {
-      if (this.isUniqueViolation(error)) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           'Waffo one-time payment already exists, skipping'
         );
@@ -384,7 +387,7 @@ export class WaffoProvider implements PaymentProvider {
           updatedAt: now,
         });
     } catch (error) {
-      if (this.isUniqueViolation(error)) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           'Waffo subscription payment already exists, skipping'
         );
@@ -505,12 +508,5 @@ export class WaffoProvider implements PaymentProvider {
       default:
         return fallback;
     }
-  }
-
-  /** D1 reports duplicate rows as `UNIQUE constraint failed: ...`. */
-  private isUniqueViolation(error: unknown): boolean {
-    return (
-      error instanceof Error && error.message.toLowerCase().includes('unique')
-    );
   }
 }
