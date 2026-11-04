@@ -533,3 +533,10 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
   does not inherit the overdue subscription or its management action.
 - Local tests mock the external portal response; provider authorization and
   portal URL handling are covered by dedicated unit tests.
+
+## Admin ban and unban error propagation
+
+- A rejected ban or unban shows an error, leaves the action available, and does
+  not invalidate the list or show a success notification.
+- Retrying a successful operation persists the new ban state and refreshes the
+  list; success feedback occurs only after a successful auth response.

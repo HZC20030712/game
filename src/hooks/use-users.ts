@@ -86,12 +86,15 @@ export function useBanUser() {
       userId: string;
       banReason: string;
       banExpiresIn?: number;
-    }) =>
-      authClient.admin.banUser({
+    }) => {
+      const { data, error } = await authClient.admin.banUser({
         userId: opts.userId,
         banReason: opts.banReason,
         banExpiresIn: opts.banExpiresIn,
-      }),
+      });
+      if (error) throw new Error(error.message || 'Failed to ban user');
+      return data;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.all(userId) });
     },
@@ -106,8 +109,13 @@ export function useUnbanUser() {
   const userId = usePrivateUserId();
   return useMutation({
     mutationKey: usersKeys.all(userId),
-    mutationFn: async (opts: { userId: string }) =>
-      authClient.admin.unbanUser({ userId: opts.userId }),
+    mutationFn: async (opts: { userId: string }) => {
+      const { data, error } = await authClient.admin.unbanUser({
+        userId: opts.userId,
+      });
+      if (error) throw new Error(error.message || 'Failed to unban user');
+      return data;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.all(userId) });
     },
