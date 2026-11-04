@@ -508,3 +508,11 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Missing token or `error=invalid_token` prevents submitting a new password.
 - Submitting a token forwards that token and the new password to Better Auth;
   a rejected token leaves the form available for error recovery.
+
+## Mobile navigation modal
+
+- Opening the mobile navigation moves keyboard focus into the dialog and traps
+  Tab/Shift+Tab there. Escape and the close control restore trigger focus.
+- Group controls work with Enter/Space without Base UI button warnings.
+- Navigation, language changes and switching to desktop close the menu;
+  theme and authentication controls remain usable.
