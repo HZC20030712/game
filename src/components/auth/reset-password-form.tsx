@@ -24,16 +24,14 @@ import * as z from 'zod';
 const ResetPasswordSchema = z.object({
   password: z.string().min(8, { message: m.auth_reset_password_min_length() }),
 });
-export function ResetPasswordForm() {
+export function ResetPasswordForm({
+  token,
+  error: errorParam,
+}: {
+  token?: string;
+  error?: string;
+}) {
   const router = useRouter();
-  const token =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('token')
-      : null;
-  const errorParam =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('error')
-      : null;
   const [error, setError] = useState<string | undefined>('');
   const [success, setSuccess] = useState<string | undefined>('');
   const [isPending, setIsPending] = useState(false);

@@ -5,6 +5,12 @@ import { websiteConfig } from '@/config/website';
 import { Routes } from '@/lib/routes';
 
 export const Route = createFileRoute('/auth/reset-password')({
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { token?: string; error?: string } => ({
+    token: typeof search.token === 'string' ? search.token : undefined,
+    error: typeof search.error === 'string' ? search.error : undefined,
+  }),
   beforeLoad: () => {
     if (!websiteConfig.auth?.enable) {
       throw redirect({ to: Routes.Root });
@@ -20,5 +26,6 @@ export const Route = createFileRoute('/auth/reset-password')({
 });
 
 function ResetPasswordPage() {
-  return <ResetPasswordForm />;
+  const { token, error } = Route.useSearch();
+  return <ResetPasswordForm token={token} error={error} />;
 }

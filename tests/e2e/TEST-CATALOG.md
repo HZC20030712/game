@@ -500,3 +500,11 @@ AI model refresh: summaries, taglines and captions use Gemma 4 chat-completion r
 ## Web search demo
 
 At `/ai#web-search`, load one of three query presets or enter a query, select Ceramic.ai, Exa or Linkup, and search. Empty input disables submission. Results expose source links and descriptions; changing input/provider clears stale output. Provider failures allow retry. Local UI tests intercept server-function requests; live provider evidence is separate.
+
+## Password reset search and hydration
+
+- Open the reset page directly in English and Chinese with a token: the server
+  and hydrated client expose the password form without hydration errors.
+- Missing token or `error=invalid_token` prevents submitting a new password.
+- Submitting a token forwards that token and the new password to Better Auth;
+  a rejected token leaves the form available for error recovery.
