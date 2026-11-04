@@ -86,3 +86,48 @@ export const userFilesRelations = relations(userFiles, ({ one }) => ({
     references: [user.id],
   }),
 }));
+
+/** Account deletion lifecycle and mutation coordination. */
+/** No foreign key: recovery and minimal billing evidence survive account removal. */
+export const accountDeletion = sqliteTable('account_deletion', {
+  userId: text('user_id').primaryKey(),
+  status: text('status').notNull().$type<'pending' | 'ready' | 'completed'>(),
+  fileKeys: text('file_keys', { mode: 'json' }).notNull().$type<string[]>(),
+  billingRecords: text('billing_records', { mode: 'json' })
+    .notNull()
+    .$type<RetainedBillingRecord[]>(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  retainUntil: integer('retain_until', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export interface RetainedBillingRecord {
+  id: string;
+  customerId: string;
+  subscriptionId: string | null;
+  invoiceId: string | null;
+  status: string;
+  paid: boolean;
+}
+
+/** A durable mutex. Never expire automatically while external work may run. */
+export const userMutationLock = sqliteTable('user_mutation_lock', {
+  userId: text('user_id').primaryKey(),
+  token: text('token').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+/** Persist before opening an external checkout; timeout does not prove failure. */
+export const accountCheckout = sqliteTable(
+  'account_checkout',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    providerSessionId: text('provider_session_id'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [index('account_checkout_user_idx').on(table.userId)]
+);

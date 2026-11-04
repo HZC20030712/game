@@ -74,7 +74,11 @@ export function DeleteAccountCard() {
         )}
       </CardContent>
       <CardFooter className="mt-2 px-6 py-4 flex justify-end items-center bg-muted rounded-none">
-        <Button variant="destructive" onClick={() => setShowConfirmation(true)}>
+        <Button
+          data-testid="delete-account-trigger"
+          variant="destructive"
+          onClick={() => setShowConfirmation(true)}
+        >
           {m.settings_security_delete_account_button()}
         </Button>
       </CardFooter>
@@ -97,6 +101,7 @@ export function DeleteAccountCard() {
               {m.settings_security_delete_account_cancel()}
             </Button>
             <Button
+              data-testid="delete-account-confirm"
               variant="destructive"
               onClick={handleDeleteAccount}
               disabled={isDeleting}

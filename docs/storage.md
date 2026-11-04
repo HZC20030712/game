@@ -66,7 +66,7 @@ src/storage/
 
 ## Keys, folders, and visibility
 
-- **Public folders** (`PUBLIC_FOLDERS` in `utils.ts`, currently `['avatars']`): shared resources with no user scoping and no DB record. Key: `avatars/<uuid>-<filename>`.
+- **Public folders** (`PUBLIC_FOLDERS` in `utils.ts`, currently `['avatars']`): new application uploads are public but user-scoped, with ownership recorded in `user_files`. Key: `avatars/<userId>/<uuid>-<filename>`. Historical untracked keys remain readable for compatibility.
 - **Private files**: scoped by user and recorded in the `user_files` table. Key: `<userFilesFolder>/<userId>/<uuid>-<filename>`, or `<folder>/<userId>/<uuid>-<filename>` when a non-public folder is passed.
 - **Sanitization**:
   - `sanitizeFolder` splits on `/`, drops empty, `.`, and `..` segments, and replaces characters outside `[a-zA-Z0-9._-]` with `-`. It applies to both `userFilesFolder` and per-upload folders.
@@ -98,12 +98,13 @@ To add another public folder (e.g. product images), add its prefix to `PUBLIC_FO
 All use `authApiMiddleware`.
 
 - **uploadUserFile** — accepts `FormData` (`file`, optional `folder`, `isPublic`, `description`).
-  - Public folder: uploads without user scoping and writes no DB record.
-  - Otherwise: uploads under the user's folder and inserts a `userFiles` row.
+  - All uploads are user-scoped and insert a `userFiles` ownership row. Public-folder uploads set `isPublic = true`; other uploads use the requested visibility.
+  - The entire operation holds the same user mutation lock as checkout creation and account deletion. A deletion marker blocks new uploads.
+  - If the ownership insert fails, the handler attempts to remove the uploaded R2 object.
   - Storage errors are rethrown as `Error(message)`; other failures become a generic upload error.
   - Uses `Buffer.from`, which relies on the `nodejs_compat` compatibility flag in `wrangler.jsonc`.
 - **listUserFiles** — `{ pageIndex, pageSize ≤ 100 }`; pages through the user's `userFiles` rows (newest first) and returns `{ items, total }`.
-- **deleteUserFile** — `{ id }`; looks up the user's `userFiles` row, deletes the R2 object, then deletes the row. Avatars have no row, so they cannot be deleted this way.
+- **deleteUserFile** — `{ id }`; looks up the user's `userFiles` row, deletes the R2 object, then deletes the row. New avatars also have ownership rows and can be deleted this way; historical untracked avatars cannot.
 
 ## Client hooks (`src/hooks/use-user-files.ts`)
 
@@ -138,9 +139,11 @@ Response headers:
 
 ## Database
 
-Private file metadata lives in the `user_files` table (`src/db/app.schema.ts`): `id`, `userId` (cascade delete), `filename`, `originalName`, `contentType`, `size`, `r2Key`, `isPublic`, `description`, `createdAt`, `updatedAt`. Avatar URLs are stored in `user.image` (Better Auth) and have no `user_files` row. See [DB](./db.md).
+User upload metadata lives in the `user_files` table (`src/db/app.schema.ts`): `id`, `userId` (cascade delete), `filename`, `originalName`, `contentType`, `size`, `r2Key`, `isPublic`, `description`, `createdAt`, `updatedAt`. New avatars have ownership rows with `isPublic = true`; their display URLs are also stored in `user.image` (Better Auth). The editable image URL is never proof of ownership. See [DB](./db.md).
 
 ## Notes
 
 - The R2 bucket is provided by the Worker binding only; no S3-style credentials or endpoint are used.
-- Deleting a user cascades their `user_files` rows but does not delete the R2 objects.
+- Self-service and admin account deletion first remove owned R2 objects using a durable cleanup manifest, then allow Better Auth to remove the user. Failed cleanup preserves the account and remaining work for retry. Direct SQL deletion bypasses these hooks and must not be used as a resource cleanup workflow. See [Account deletion](./account-deletion.md).
+- Historical public objects without ownership records need a verified inventory before removal. Deleted origin objects may still have cached public copies.
+- Low-level `@/storage` calls return metadata but do not persist ownership or acquire the account mutation lock. Application features should use the authenticated server functions or provide equivalent lifecycle handling.

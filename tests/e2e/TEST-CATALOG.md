@@ -100,6 +100,27 @@ Normal registration, login, and profile editing remain covered by `auth.spec.ts`
 and `settings-profile.spec.ts`. Provider and portal unit tests use mocked payment
 services; these journeys do not require a hosted checkout or real customer IDs.
 
+### Account deletion and owned resources
+
+**Files:** `specs/account-deletion.spec.ts`,
+`tests/unit/auth/account-deletion.test.ts` | **Priority:** P0
+
+- Upload a private file and a public avatar, delete the account through Security,
+  then verify both R2 objects are gone and signing in fails.
+- An open subscription or unresolved checkout prevents account deletion and
+  preserves the account and owned files. A canceled subscription must have ended.
+- R2 cleanup failure preserves credentials, file ownership and a durable cleanup
+  manifest. A retry resumes remaining keys, then deletes the account.
+- Admin removal follows the same checks. Better Auth may revoke the target's
+  sessions before a failed admin removal, but credentials must remain usable.
+- Deletion and new uploads/checkouts are mutually exclusive. A deletion marker
+  blocks new mutations, including requests using cached session cookies.
+- Cleanup uses database ownership only, never the user-editable image URL.
+  Other users' files remain intact. New avatars retain ownership records.
+
+Failure injection and concurrent operations use real Better Auth endpoints and
+SQLite in unit tests with mocked R2; no hosted payment or remote bucket is used.
+
 ## 3. Protected Page Smoke Test
 
 **File:** `specs/protected-pages.spec.ts` | **Priority:** P0

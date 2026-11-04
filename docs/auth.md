@@ -55,7 +55,10 @@ src/auth/
 - **user**:
   - `additionalFields.customerId` (`string`, optional, `input: false`). Payment providers own this mapping; sign-up and `updateUser` cannot set it.
   - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount` (default `false`).
-- **databaseHooks**: `user.create.after` auto-subscribes the new user's email to the newsletter when `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp` are both true. Failures are logged, not thrown.
+  - Deletion checks subscriptions and pending checkouts, then checkpoints owned
+    R2 cleanup before removing credentials. See [Account deletion](account-deletion.md)
+    for retry, admin removal, reconciliation and retention procedures.
+- **databaseHooks**: account/user deletion hooks protect resource cleanup for admin removal too. `user.create.after` auto-subscribes the new user's email to the newsletter when `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp` are both true. Failures are logged, not thrown.
 - **plugins** (order matters):
   1. `bearer()` — `Authorization: Bearer <token>` auth for the browser extension; the token is returned in the `set-auth-token` header.
   2. `admin()` — user management, ban/unban, roles; `bannedUserMessage` and optional `defaultBanExpiresIn`.

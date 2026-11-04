@@ -5,6 +5,10 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start';
 import { getDb } from '@/db';
 import { sendEmail } from '@/mail';
 import { sendAuthEmail } from '@/auth/send-auth-email';
+import {
+  accountDeletionHooks,
+  prepareAccountDeletion,
+} from '@/auth/account-deletion';
 import { subscribe } from '@/newsletter';
 import { getBaseUrl } from '@/lib/urls';
 import { serverEnv } from '@/env/server';
@@ -190,11 +194,14 @@ export const auth = betterAuth({
     // https://www.better-auth.com/docs/concepts/users-accounts#delete-user
     deleteUser: {
       enabled: websiteConfig.auth?.enableDeleteAccount ?? false,
+      beforeDelete: async (user) => prepareAccountDeletion(user.id),
     },
   },
   databaseHooks: {
     // https://www.better-auth.com/docs/concepts/database#database-hooks
+    ...accountDeletionHooks,
     user: {
+      ...accountDeletionHooks.user,
       create: {
         after: async (user) => {
           await onCreateUser(user);
