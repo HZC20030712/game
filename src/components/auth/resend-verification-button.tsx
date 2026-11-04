@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { authClient } from '@/auth/client';
 import { Button } from '@/components/ui/button';
+import {
+  getAuthCallbackUrl,
+  getSafeAuthReturnUrl,
+} from '@/lib/auth-return-url';
+import { DEFAULT_LOGIN_REDIRECT } from '@/lib/routes';
+import { getPathWithLocale } from '@/lib/urls';
 import { cn } from '@/lib/utils';
 import { m } from '@/locale/paraglide/messages';
 
@@ -33,7 +39,13 @@ export function ResendVerificationButton({
     try {
       const response = await authClient.sendVerificationEmail({
         email,
-        callbackURL: callbackUrl,
+        callbackURL: getAuthCallbackUrl(
+          getSafeAuthReturnUrl(
+            callbackUrl,
+            getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+          ),
+          window.location.origin
+        ),
       });
       setResult(response.error ? 'error' : 'success');
       if (!response.error) setCooldown(RESEND_COOLDOWN_SECONDS);

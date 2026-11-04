@@ -5,17 +5,36 @@ import { authClient } from '@/auth/client';
 import { guestRouteMiddleware } from '@/middlewares/guest-middleware';
 import { websiteConfig } from '@/config/website';
 import { DEFAULT_LOGIN_REDIRECT, Routes } from '@/lib/routes';
+import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
+import { getPathWithLocale } from '@/lib/urls';
 
 export const Route = createFileRoute('/auth/login')({
-  beforeLoad: async () => {
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { callbackUrl?: string; error?: string } => ({
+    callbackUrl:
+      typeof search.callbackUrl === 'string'
+        ? getSafeAuthReturnUrl(
+            search.callbackUrl,
+            getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+          )
+        : undefined,
+    error: typeof search.error === 'string' ? search.error : undefined,
+  }),
+  beforeLoad: async ({ search }) => {
     if (!websiteConfig.auth?.enable) {
       throw redirect({ to: Routes.Root });
     }
     // Client-side navigation: check session via auth client
     if (typeof window !== 'undefined') {
       const { data: session } = await authClient.getSession();
-      if (session?.user) {
-        throw redirect({ to: DEFAULT_LOGIN_REDIRECT });
+      if (session?.user.emailVerified) {
+        throw redirect({
+          href: getSafeAuthReturnUrl(
+            search.callbackUrl,
+            getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+          ),
+        });
       }
     }
   },

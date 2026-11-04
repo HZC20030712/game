@@ -93,9 +93,26 @@ Use in route definitions via `server: { middleware: [...] }`. When `websiteConfi
 
 | Export | File | Behavior | Used by |
 |--------|------|----------|---------|
-| `authRouteMiddleware` | `auth-middleware.ts` | No session → `Routes.Login`. Unverified email → `Routes.Login?error=email_not_verified`. | `dashboard.tsx`, `settings.tsx` |
-| `adminRouteMiddleware` | `admin-middleware.ts` | No session → `Routes.Login`. Role not `admin` → `Routes.Dashboard`. | `admin.tsx` |
-| `guestRouteMiddleware` | `guest-middleware.ts` | Signed-in user → `DEFAULT_LOGIN_REDIRECT`. | `auth/login.tsx`, `auth/register.tsx` |
+| `authRouteMiddleware` | `auth-middleware.ts` | No session → `Routes.Login` with a validated `callbackUrl`. Unverified email → the same destination with `error=email_not_verified`. | `dashboard.tsx`, `settings.tsx` |
+| `adminRouteMiddleware` | `admin-middleware.ts` | No session → `Routes.Login` with a validated `callbackUrl`. Role not `admin` → `Routes.Dashboard`. | `admin.tsx` |
+| `guestRouteMiddleware` | `guest-middleware.ts` | Verified signed-in user → validated `callbackUrl`, falling back to the localized `DEFAULT_LOGIN_REDIRECT`. Unverified users can stay on the auth pages. | `auth/login.tsx`, `auth/register.tsx` |
+
+### Login return destinations
+
+Protected routes carry their local destination into the login page as
+`callbackUrl`. The client sidebar guard follows the same return flow while
+retaining the private query cache isolation. Login and registration use Router
+search state during both SSR and hydration, and their links preserve the return
+destination.
+
+`src/lib/auth-return-url.ts` accepts local paths with their query, hash and locale.
+It rejects external URLs, protocol-relative paths, backslashes, control
+characters, encoded bypasses and auth-page loops. Missing or invalid destinations
+fall back to the localized dashboard. Email login, registration, social login and
+verification resend revalidate the destination before passing a same-origin
+absolute `callbackURL` to Better Auth. Signed-in users visiting login or
+registration follow the same validation; unverified users are not redirected
+back to protected pages.
 
 ### Server function middleware (JSON responses)
 

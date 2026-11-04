@@ -1,6 +1,10 @@
+import {
+  getAuthCallbackUrl,
+  getSafeAuthReturnUrl,
+} from '@/lib/auth-return-url';
 import { getAuthErrorMessage } from '@/lib/locale';
 import { m } from '@/locale/paraglide/messages';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { AuthCard } from '@/components/auth/auth-card';
 import { FormError } from '@/components/shared/form-error';
 import { FormSuccess } from '@/components/shared/form-success';
@@ -21,7 +25,7 @@ import { DEFAULT_LOGIN_REDIRECT, Routes } from '@/lib/routes';
 import { getPathWithLocale } from '@/lib/urls';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { IconEye, IconEyeOff, IconLoader2 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as z from 'zod';
 import { ResendVerificationButton } from './resend-verification-button';
@@ -36,14 +40,29 @@ export function LoginForm({
   callbackUrl: propCallbackUrl,
   onSuccess,
 }: LoginFormProps) {
-  const paramCallbackUrl =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('callbackUrl')
-      : null;
-  const defaultCallbackUrl = getPathWithLocale(DEFAULT_LOGIN_REDIRECT);
-  const callbackUrl =
-    propCallbackUrl ??
-    (paramCallbackUrl ? paramCallbackUrl : defaultCallbackUrl);
+  const location = useLocation();
+  const search = location.search;
+  const [inheritedHash, setInheritedHash] = useState('');
+  // A server redirect cannot read the fragment, but browsers carry it onto
+  // the login URL. Read it after hydration so the initial render stays stable.
+  useEffect(() => {
+    const hashIndex = location.href.indexOf('#');
+    setInheritedHash(hashIndex < 0 ? '' : location.href.slice(hashIndex));
+  }, [location.href]);
+  const fallback = getPathWithLocale(DEFAULT_LOGIN_REDIRECT);
+  const returnUrl = getSafeAuthReturnUrl(
+    propCallbackUrl ?? search.callbackUrl,
+    fallback
+  );
+  const callbackUrl = getSafeAuthReturnUrl(
+    !propCallbackUrl &&
+      search.callbackUrl &&
+      inheritedHash &&
+      !returnUrl.includes('#')
+      ? `${returnUrl}${inheritedHash}`
+      : returnUrl,
+    fallback
+  );
   const [error, setError] = useState<string | undefined>(undefined);
   const [success, setSuccess] = useState<string | undefined>(undefined);
   const [isPending, setIsPending] = useState(false);
@@ -60,15 +79,15 @@ export function LoginForm({
     defaultValues: { email: '', password: '' },
   });
   const urlError =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('error')
-      : null;
+    typeof search.error === 'string'
+      ? getAuthErrorMessage({ code: search.error })
+      : undefined;
   const onSubmit = async (values: z.infer<typeof LoginSchema>) => {
     await authClient.signIn.email(
       {
         email: values.email,
         password: values.password,
-        callbackURL: callbackUrl,
+        callbackURL: getAuthCallbackUrl(callbackUrl, window.location.origin),
       },
       {
         onRequest: () => {
@@ -98,11 +117,16 @@ export function LoginForm({
       headerLabel={m.auth_login_welcome_back()}
       bottomButtonLabel={m.auth_login_sign_up_hint()}
       bottomButtonHref={Routes.Register}
+      bottomButtonSearch={{ callbackUrl }}
       className={cn('', className)}
     >
       {credentialLoginEnabled && (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <form
+            data-testid="auth-login-form"
+            onSubmit={form.handleSubmit(onSubmit)}
+            className="space-y-6"
+          >
             <div className="space-y-4">
               <FormField
                 control={form.control}

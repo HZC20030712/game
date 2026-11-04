@@ -1,3 +1,8 @@
+import {
+  getAuthCallbackUrl,
+  getSafeAuthReturnUrl,
+} from '@/lib/auth-return-url';
+import { useLocation } from '@tanstack/react-router';
 import { getAuthErrorMessage } from '@/lib/locale';
 import { m } from '@/locale/paraglide/messages';
 import { AuthCard } from '@/components/auth/auth-card';
@@ -29,14 +34,11 @@ interface RegisterFormProps {
 export function RegisterForm({
   callbackUrl: propCallbackUrl,
 }: RegisterFormProps) {
-  const paramCallbackUrl =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('callbackUrl')
-      : null;
-  const defaultCallbackUrl = getPathWithLocale(DEFAULT_LOGIN_REDIRECT);
-  const callbackUrl =
-    propCallbackUrl ??
-    (paramCallbackUrl ? paramCallbackUrl : defaultCallbackUrl);
+  const search = useLocation().search;
+  const callbackUrl = getSafeAuthReturnUrl(
+    propCallbackUrl ?? search.callbackUrl,
+    getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+  );
   const [error, setError] = useState<string | undefined>(undefined);
   const [success, setSuccess] = useState<string | undefined>(undefined);
   const [isPending, setIsPending] = useState(false);
@@ -61,7 +63,7 @@ export function RegisterForm({
         email: values.email,
         password: values.password,
         name: values.name,
-        callbackURL: callbackUrl,
+        callbackURL: getAuthCallbackUrl(callbackUrl, window.location.origin),
       },
       {
         onRequest: () => {
@@ -88,6 +90,7 @@ export function RegisterForm({
       headerLabel={m.auth_register_create_account()}
       bottomButtonLabel={m.auth_register_sign_in_hint()}
       bottomButtonHref={Routes.Login}
+      bottomButtonSearch={{ callbackUrl }}
     >
       {credentialLoginEnabled && (
         <Form {...form}>

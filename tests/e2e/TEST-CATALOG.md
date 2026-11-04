@@ -525,6 +525,15 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - A failed background refresh retains previously loaded rows and allows retry;
   user-scoped cache isolation remains intact.
 
+## Validated authentication return destinations
+
+- Protected pages retain their local path and query when redirecting to login;
+  client navigation also retains the fragment and locale.
+- Login, registration and verification callbacks retain the intended destination.
+- External, malformed or authentication-loop destinations fall back safely.
+- Signed-in verified users follow a safe destination when visiting login;
+  unverified users can access verification recovery without a redirect loop.
+
 ## Overdue subscription recovery
 
 - Past-due and unpaid subscriptions remain manageable from billing without

@@ -4,7 +4,9 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Spinner } from '@/components/ui/spinner';
 import { authClient } from '@/auth/client';
 import { Routes } from '@/lib/routes';
-import { Outlet, useNavigate } from '@tanstack/react-router';
+import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
+import { getPathWithLocale } from '@/lib/urls';
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 
 /**
@@ -20,6 +22,7 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
     error,
   } = authClient.useSession();
   const navigate = useNavigate();
+  const location = useLocation();
   const [identityEpoch, setIdentityEpoch] = useState(0);
   useEffect(() => {
     const reset = () => setIdentityEpoch((epoch) => epoch + 1);
@@ -36,10 +39,17 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (isPending) return;
-    if (!session?.user) {
-      navigate({ to: Routes.Login });
+    if (!session?.user || !session.user.emailVerified) {
+      void navigate({
+        to: Routes.Login,
+        search: {
+          callbackUrl: getSafeAuthReturnUrl(getPathWithLocale(location.href)),
+          ...(!session?.user ? {} : { error: 'email_not_verified' }),
+        },
+        replace: true,
+      });
     }
-  }, [session, isPending, navigate]);
+  }, [session, isPending, navigate, location.href]);
 
   if (isPending) {
     return (
@@ -50,7 +60,7 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!session?.user || error) {
+  if (!session?.user.emailVerified || error) {
     return null;
   }
 
