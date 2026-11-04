@@ -80,7 +80,7 @@ export interface MailConfig {
 export interface NewsletterConfig {
   enable: boolean;                        // Whether to enable the newsletter
   provider?: 'resend' | 'beehiiv' | 'mailcheap'; // The newsletter provider
-  autoSubscribeAfterSignUp?: boolean;     // Whether to automatically subscribe users after sign up
+  autoSubscribeAfterSignUp?: boolean;     // Auto-subscribe after the user's email is verified
 }
 
 /** Notification configuration */

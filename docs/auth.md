@@ -48,6 +48,7 @@ src/auth/
   - `sendVerificationEmail`: calls `sendEmail({ template: 'verifyEmail', ... })`.
   - `sendOnSignIn: true` — an unverified user who signs in receives a new verification email.
   - `autoSignInAfterVerification: true`.
+  - `afterEmailVerification`: attempts newsletter auto-subscription for the verified email when both newsletter switches are enabled; failure is logged without interrupting verification.
 - **socialProviders**: Google when `websiteConfig.auth.enableGoogleLogin` and `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
   - `clientId` is an array: `[GOOGLE_CLIENT_ID, GOOGLE_EXTENSION_CLIENT_ID]` (empty values removed). Better Auth uses the first ID for the website authorization URL and accepts every ID as an ID-token audience, so keep the website client first.
   - Custom `verifyIdToken` / `getUserInfo` handlers from `google-token-handlers.ts`: JWT ID tokens use Google ID-token verification; opaque extension access tokens are checked against Google tokeninfo (audience must equal `GOOGLE_EXTENSION_CLIENT_ID`) and the profile is loaded from Google userinfo.
@@ -58,7 +59,7 @@ src/auth/
   - Deletion checks subscriptions and pending checkouts, then checkpoints owned
     R2 cleanup before removing credentials. See [Account deletion](account-deletion.md)
     for retry, admin removal, reconciliation and retention procedures.
-- **databaseHooks**: account/user deletion hooks protect resource cleanup for admin removal too. `user.create.after` auto-subscribes the new user's email to the newsletter when `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp` are both true. Failures are logged, not thrown.
+- **databaseHooks**: account/user deletion hooks protect resource cleanup for admin removal too. `user.create.after` attempts newsletter auto-subscription only when the new user's email is already verified (for example, Google signup). Email/password signups wait for `afterEmailVerification`. Both paths share `subscribeVerifiedUser`, respect `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp`, and log failures without throwing. Login and ordinary profile updates do not trigger auto-subscription.
 - **plugins** (order matters):
   1. `bearer()` — `Authorization: Bearer <token>` auth for the browser extension; the token is returned in the `set-auth-token` header.
   2. `admin()` — user management, ban/unban, roles; `bannedUserMessage` and optional `defaultBanExpiresIn`.

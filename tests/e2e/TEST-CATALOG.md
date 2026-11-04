@@ -143,6 +143,20 @@ Verify ordinary case-insensitive substring search still works.
 
 ## 4. Profile Settings
 
+### Automatic newsletter subscription after verification
+
+**File:** `tests/unit/auth/newsletter-signup.test.ts` | **Priority:** P1
+
+Use real Better Auth endpoints with an in-memory adapter and mocked newsletter
+and email delivery. Email/password registration and resending verification must
+not subscribe an unverified address. A valid verification subscribes the user;
+an invalid token, replay after successful verification, subsequent login or
+profile update must not subscribe again. A new Google user is subscribed only
+when the provider reports a verified email; returning Google users are not
+resubscribed. Disabled configuration skips auto-subscription, and provider
+failure must not prevent account creation or successful email verification.
+Local E2E mode continues to skip external newsletter calls.
+
 ### Newsletter ownership
 
 **File:** `tests/unit/newsletter-security.test.ts` | **Priority:** P0
