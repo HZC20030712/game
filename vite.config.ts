@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { visualizer } from 'rollup-plugin-visualizer';
 import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
@@ -16,6 +17,11 @@ import { paraglideVitePlugin } from '@inlang/paraglide-js';
 const config = defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com', '.tanstarter.dev'],
+  },
+  environments: {
+    client: {
+      build: { manifest: true },
+    },
   },
   resolve: {
     alias: {
@@ -64,6 +70,17 @@ const config = defineConfig({
         name: 'ssr',
       },
     }),
+    process.env.ANALYZE === 'true' && {
+      ...(visualizer({
+        filename: '.output/analyze/client.html',
+        title: 'Client bundle analysis',
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      }) as Plugin),
+      apply: 'build',
+      applyToEnvironment: (environment) => environment.name === 'client',
+    },
   ],
 });
 

@@ -9,6 +9,9 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "build": "vite build",
+    "build:analyze": "ANALYZE=true pnpm build",
+    "build:budget": "pnpm build && pnpm budget:check",
+    "budget:check": "tsx scripts/check-bundle-budget.ts",
     "e2e": "playwright test",
     "e2e:production": "playwright test --config playwright.production.config.ts",
     "e2e:stripe": "tsx scripts/run-stripe-e2e.ts",
@@ -158,6 +161,7 @@
     "drizzle-kit": "^0.31.10",
     "knip": "^5.84.1",
     "react-email": "5.2.10",
+    "rollup-plugin-visualizer": "7.1.1",
     "sharp": "0.35.5",
     "tsconfig-paths": "4.2.0",
     "tsx": "^4.23.15",
