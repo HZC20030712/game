@@ -1,5 +1,5 @@
 import { loadEnv, type Plugin } from 'vite';
-import { createPaymentConfig, validatePaymentConfig } from './payment';
+import { createPaymentConfig, validatePaymentConfig } from './payment.ts';
 
 export function paymentConfigValidation(): Plugin {
   return {
