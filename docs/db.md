@@ -44,7 +44,7 @@ src/db/
   - `accountDeletion` (`account_deletion`) — durable cleanup progress and minimal billing references. No user foreign key: recovery data survives user deletion.
   - `userMutationLock` (`user_mutation_lock`) — serializes uploads, checkout creation and account deletion. Locks do not expire automatically while external work may still run.
   - `accountCheckout` (`account_checkout`) — checkout intents written before contacting the payment provider. Unresolved intents block deletion; these rows cascade with the user.
-  - See [Account deletion](./account-deletion.md) for reconciliation, retry and retention procedures.
+  - See [Account deletion](./others/account-deletion.md) for reconciliation, retry and retention procedures.
   - Define new application tables here with `sqliteTable('my_table', { ... })`; `schema.ts` picks them up automatically.
 
 - **schema.ts**

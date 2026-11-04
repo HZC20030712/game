@@ -57,7 +57,7 @@ src/auth/
   - `additionalFields.customerId` (`string`, optional, `input: false`). Payment providers own this mapping; sign-up and `updateUser` cannot set it.
   - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount` (default `false`).
   - Deletion checks subscriptions and pending checkouts, then checkpoints owned
-    R2 cleanup before removing credentials. See [Account deletion](account-deletion.md)
+    R2 cleanup before removing credentials. See [Account deletion](others/account-deletion.md)
     for retry, admin removal, reconciliation and retention procedures.
 - **databaseHooks**: account/user deletion hooks protect resource cleanup for admin removal too. `user.create.after` attempts newsletter auto-subscription only when the new user's email is already verified (for example, Google signup). Email/password signups wait for `afterEmailVerification`. Both paths share `subscribeVerifiedUser`, respect `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp`, and log failures without throwing. Login and ordinary profile updates do not trigger auto-subscription.
 - **plugins** (order matters):

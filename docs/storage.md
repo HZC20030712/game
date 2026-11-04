@@ -182,6 +182,6 @@ User upload metadata lives in the `user_files` table (`src/db/app.schema.ts`): `
 ## Notes
 
 - The R2 bucket is provided by the Worker binding only; no S3-style credentials or endpoint are used.
-- Self-service and admin account deletion first remove owned R2 objects using a durable cleanup manifest, then allow Better Auth to remove the user. Failed cleanup preserves the account and remaining work for retry. Direct SQL deletion bypasses these hooks and must not be used as a resource cleanup workflow. See [Account deletion](./account-deletion.md).
+- Self-service and admin account deletion first remove owned R2 objects using a durable cleanup manifest, then allow Better Auth to remove the user. Failed cleanup preserves the account and remaining work for retry. Direct SQL deletion bypasses these hooks and must not be used as a resource cleanup workflow. See [Account deletion](./others/account-deletion.md).
 - Historical public objects without ownership records need a verified inventory before removal. Deleted origin objects may still have cached public copies.
 - Low-level `@/storage` calls return metadata but do not persist ownership or acquire the account mutation lock. Application features should use the authenticated server functions or provide equivalent lifecycle handling.
