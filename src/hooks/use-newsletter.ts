@@ -1,3 +1,5 @@
+import { privateQueryKey } from '@/auth/private-query-cache';
+import { usePrivateUserId } from '@/hooks/use-private-user';
 import {
   getNewsletterStatus,
   subscribeNewsletter,
@@ -6,35 +8,44 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const newsletterKeys = {
-  all: ['newsletter'] as const,
-  status: (email: string) => [...newsletterKeys.all, 'status', email] as const,
+  status: (userId: string | undefined, email: string) =>
+    privateQueryKey(userId, 'newsletter', email),
 };
 
 export function useNewsletterStatus(email: string | undefined) {
+  const userId = usePrivateUserId();
   return useQuery({
-    queryKey: newsletterKeys.status(email ?? ''),
-    queryFn: () => getNewsletterStatus(),
-    enabled: !!email,
+    queryKey: newsletterKeys.status(userId, email ?? ''),
+    queryFn: ({ signal }) => getNewsletterStatus({ signal }),
+    enabled: !!userId && !!email,
     staleTime: 5 * 60 * 1000,
   });
 }
 
 export function useSubscribeNewsletter() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: privateQueryKey(userId, 'newsletter'),
     mutationFn: (email: string) => subscribeNewsletter({ data: { email } }),
     onSuccess: (_, email) => {
-      queryClient.invalidateQueries({ queryKey: newsletterKeys.status(email) });
+      queryClient.invalidateQueries({
+        queryKey: newsletterKeys.status(userId, email),
+      });
     },
   });
 }
 
 export function useUnsubscribeNewsletter() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: privateQueryKey(userId, 'newsletter'),
     mutationFn: (_email: string) => unsubscribeNewsletter(),
     onSuccess: (_, email) => {
-      queryClient.invalidateQueries({ queryKey: newsletterKeys.status(email) });
+      queryClient.invalidateQueries({
+        queryKey: newsletterKeys.status(userId, email),
+      });
     },
   });
 }

@@ -1,9 +1,9 @@
+import { usePrivateUserId } from '@/hooks/use-private-user';
 import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+  privateQueryKey,
+  keepPreviousUserData,
+} from '@/auth/private-query-cache';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   deleteUserFile,
   listUserFiles,
@@ -12,20 +12,24 @@ import {
 import { DEFAULT_AVATARS_FOLDER } from '@/storage/constants';
 
 export const userFilesKeys = {
-  all: ['user-files'] as const,
-  lists: () => [...userFilesKeys.all, 'lists'] as const,
-  list: (params: { pageIndex: number; pageSize: number }) =>
-    [...userFilesKeys.lists(), params] as const,
+  all: (userId: string | undefined) => privateQueryKey(userId, 'user-files'),
+  list: (
+    userId: string | undefined,
+    params: { pageIndex: number; pageSize: number }
+  ) => [...userFilesKeys.all(userId), 'list', params] as const,
 };
 
 /**
  * Fetches a list of user files
  */
 export function useUserFiles(pageIndex: number, pageSize: number) {
+  const userId = usePrivateUserId();
   return useQuery({
-    queryKey: userFilesKeys.list({ pageIndex, pageSize }),
-    queryFn: () => listUserFiles({ data: { pageIndex, pageSize } }),
-    placeholderData: keepPreviousData,
+    queryKey: userFilesKeys.list(userId, { pageIndex, pageSize }),
+    queryFn: ({ signal }) =>
+      listUserFiles({ data: { pageIndex, pageSize }, signal }),
+    enabled: !!userId,
+    placeholderData: (data, query) => keepPreviousUserData(userId, data, query),
   });
 }
 
@@ -34,10 +38,12 @@ export function useUserFiles(pageIndex: number, pageSize: number) {
  */
 export function useDeleteUserFile() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: userFilesKeys.all(userId),
     mutationFn: (id: string) => deleteUserFile({ data: { id } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: userFilesKeys.all });
+      queryClient.invalidateQueries({ queryKey: userFilesKeys.all(userId) });
     },
   });
 }
@@ -47,7 +53,9 @@ export function useDeleteUserFile() {
  */
 export function useUploadUserFile() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: userFilesKeys.all(userId),
     mutationFn: async (params: {
       file: File;
       isPublic?: boolean;
@@ -64,7 +72,7 @@ export function useUploadUserFile() {
       return uploadUserFile({ data: form });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: userFilesKeys.all });
+      queryClient.invalidateQueries({ queryKey: userFilesKeys.all(userId) });
     },
   });
 }
@@ -73,13 +81,19 @@ export function useUploadUserFile() {
  * Uploads a file to the avatars folder
  */
 export function useUploadUserAvatar() {
+  const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: userFilesKeys.all(userId),
     mutationFn: async (file: File) => {
       const form = new FormData();
       form.append('file', file);
       form.append('isPublic', 'true');
       form.append('folder', DEFAULT_AVATARS_FOLDER);
       return uploadUserFile({ data: form });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: userFilesKeys.all(userId) });
     },
   });
 }

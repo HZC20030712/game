@@ -86,6 +86,19 @@ verified users.
 | 5 | Non-admin cannot view admin pages | Sign in as a non-admin user, open `/admin/users`, and expect redirect to `/dashboard`. |
 | 6 | Admin can view users dashboard | Sign in as an admin E2E user, open `/admin/users`, verify the users dashboard shows the admin email, then open and close the user's detail drawer. |
 
+### Private query cache isolation
+
+**Files:** `specs/private-query-cache.spec.ts`,
+`tests/unit/private-query-cache.test.ts` | **Priority:** P0
+
+- Sign out as A and sign in as B without reloading the document. Files and API
+  keys must belong to B, including while B's requests are pending.
+- Switch identity from another tab. The original tab revalidates its session,
+  stops displaying A's private data and discards transient API key secrets.
+- Cancel old private queries on authentication changes; delayed responses must
+  not repopulate the removed cache. Public cache entries remain available.
+- Retain pagination placeholders only within the same user's query scope.
+
 ### Customer Mapping Protection
 
 **File:** `specs/auth-customer-id.spec.ts` | **Priority:** P0

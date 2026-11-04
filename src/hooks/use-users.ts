@@ -1,3 +1,5 @@
+import { privateQueryKey } from '@/auth/private-query-cache';
+import { usePrivateUserId } from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
 import { listUsers } from '@/api/users';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,15 +13,17 @@ interface SimpleFilter {
 }
 
 export const usersKeys = {
-  all: ['users'] as const,
-  lists: () => [...usersKeys.all, 'lists'] as const,
-  list: (params: {
-    pageIndex: number;
-    pageSize: number;
-    search: string;
-    sorting: UsersSortingState;
-    filters: SimpleFilter[];
-  }) => [...usersKeys.lists(), params] as const,
+  all: (userId: string | undefined) => privateQueryKey(userId, 'users'),
+  list: (
+    userId: string | undefined,
+    params: {
+      pageIndex: number;
+      pageSize: number;
+      search: string;
+      sorting: UsersSortingState;
+      filters: SimpleFilter[];
+    }
+  ) => [...usersKeys.all(userId), 'list', params] as const,
 };
 
 /**
@@ -32,15 +36,17 @@ export function useUsers(
   sorting: UsersSortingState,
   filters: SimpleFilter[]
 ) {
+  const userId = usePrivateUserId();
   return useQuery({
-    queryKey: usersKeys.list({
+    enabled: !!userId,
+    queryKey: usersKeys.list(userId, {
       pageIndex,
       pageSize,
       search,
       sorting,
       filters,
     }),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const first = sorting[0];
       const sortId = first?.id ?? 'createdAt';
       const sortDesc = first?.desc ?? true;
@@ -51,6 +57,7 @@ export function useUsers(
           ? statusFilter.value
           : undefined;
       return listUsers({
+        signal,
         data: {
           pageIndex,
           pageSize,
@@ -70,7 +77,9 @@ export function useUsers(
  */
 export function useBanUser() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: usersKeys.all(userId),
     mutationFn: async (opts: {
       userId: string;
       banReason: string;
@@ -82,7 +91,7 @@ export function useBanUser() {
         banExpiresIn: opts.banExpiresIn,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: usersKeys.all });
+      queryClient.invalidateQueries({ queryKey: usersKeys.all(userId) });
     },
   });
 }
@@ -92,11 +101,13 @@ export function useBanUser() {
  */
 export function useUnbanUser() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
   return useMutation({
+    mutationKey: usersKeys.all(userId),
     mutationFn: async (opts: { userId: string }) =>
       authClient.admin.unbanUser({ userId: opts.userId }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: usersKeys.all });
+      queryClient.invalidateQueries({ queryKey: usersKeys.all(userId) });
     },
   });
 }

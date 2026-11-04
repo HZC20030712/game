@@ -1,10 +1,11 @@
+import { AUTH_CHANGE_EVENT } from '@/auth/private-query-cache';
 import { DashboardSidebar } from '@/components/layout/dashboard-sidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Spinner } from '@/components/ui/spinner';
 import { authClient } from '@/auth/client';
 import { Routes } from '@/lib/routes';
 import { Outlet, useNavigate } from '@tanstack/react-router';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 /**
  * Shared layout for /dashboard /settings and /admin routes
@@ -12,8 +13,26 @@ import { useEffect, type ReactNode } from 'react';
  * use with Outlet as children
  */
 export function SidebarLayout({ children }: { children: ReactNode }) {
-  const { data: session, isPending } = authClient.useSession();
+  const {
+    data: session,
+    isPending,
+    isRefetching,
+    error,
+  } = authClient.useSession();
   const navigate = useNavigate();
+  const [identityEpoch, setIdentityEpoch] = useState(0);
+  useEffect(() => {
+    const reset = () => setIdentityEpoch((epoch) => epoch + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_CHANGE_EVENT) reset();
+    };
+    window.addEventListener(AUTH_CHANGE_EVENT, reset);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(AUTH_CHANGE_EVENT, reset);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (isPending) return;
@@ -31,23 +50,26 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!session?.user) {
+  if (!session?.user || error) {
     return null;
   }
 
   return (
-    <SidebarProvider
-      className="min-h-svh flex"
-      style={
-        {
-          '--sidebar-width': 'calc(var(--spacing) * 72)',
-          '--header-height': 'calc(var(--spacing) * 12)',
-        } as React.CSSProperties
-      }
-    >
-      <DashboardSidebar user={session.user} variant="inset" />
-      <SidebarInset>{children}</SidebarInset>
-    </SidebarProvider>
+    <div hidden={isRefetching}>
+      <SidebarProvider
+        key={`${session.user.id}:${identityEpoch}`}
+        className="min-h-svh flex"
+        style={
+          {
+            '--sidebar-width': 'calc(var(--spacing) * 72)',
+            '--header-height': 'calc(var(--spacing) * 12)',
+          } as React.CSSProperties
+        }
+      >
+        <DashboardSidebar user={session.user} variant="inset" />
+        <SidebarInset>{children}</SidebarInset>
+      </SidebarProvider>
+    </div>
   );
 }
 

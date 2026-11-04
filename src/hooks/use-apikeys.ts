@@ -1,23 +1,26 @@
-import { authClient } from '@/auth/client';
+import { usePrivateUserId } from '@/hooks/use-private-user';
 import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+  privateQueryKey,
+  keepPreviousUserData,
+} from '@/auth/private-query-cache';
+import { authClient } from '@/auth/client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const apiKeysKeys = {
-  all: ['apikeys'] as const,
-  lists: () => [...apiKeysKeys.all, 'lists'] as const,
-  list: (params: { pageIndex: number; pageSize: number }) =>
-    [...apiKeysKeys.lists(), params] as const,
+  all: (userId: string | undefined) => privateQueryKey(userId, 'apikeys'),
+  list: (
+    userId: string | undefined,
+    params: { pageIndex: number; pageSize: number }
+  ) => [...apiKeysKeys.all(userId), 'list', params] as const,
 };
 
 export function useApiKeys(pageIndex: number, pageSize: number) {
+  const userId = usePrivateUserId();
   return useQuery({
-    queryKey: apiKeysKeys.list({ pageIndex, pageSize }),
-    queryFn: async () => {
+    queryKey: apiKeysKeys.list(userId, { pageIndex, pageSize }),
+    queryFn: async ({ signal }) => {
       const result = await authClient.apiKey.list({
+        fetchOptions: { signal },
         query: {
           limit: pageSize,
           offset: pageIndex * pageSize,
@@ -33,14 +36,17 @@ export function useApiKeys(pageIndex: number, pageSize: number) {
       const items = result.data?.apiKeys ?? [];
       return { items, total: result.data?.total ?? 0 };
     },
-    placeholderData: keepPreviousData,
+    enabled: !!userId,
+    placeholderData: (data, query) => keepPreviousUserData(userId, data, query),
   });
 }
 
 export function useCreateApiKey() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
 
   return useMutation({
+    mutationKey: apiKeysKeys.all(userId),
     mutationFn: async ({ name }: { name: string }) => {
       const { data, error } = await authClient.apiKey.create({ name });
 
@@ -51,15 +57,17 @@ export function useCreateApiKey() {
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: apiKeysKeys.all });
+      queryClient.invalidateQueries({ queryKey: apiKeysKeys.all(userId) });
     },
   });
 }
 
 export function useDeleteApiKey() {
   const queryClient = useQueryClient();
+  const userId = usePrivateUserId();
 
   return useMutation({
+    mutationKey: apiKeysKeys.all(userId),
     mutationFn: async ({ keyId }: { keyId: string }) => {
       const { error } = await authClient.apiKey.delete({ keyId });
 
@@ -68,7 +76,7 @@ export function useDeleteApiKey() {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: apiKeysKeys.all });
+      queryClient.invalidateQueries({ queryKey: apiKeysKeys.all(userId) });
     },
   });
 }

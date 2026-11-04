@@ -1,3 +1,4 @@
+import { broadcastAuthChange } from '@/auth/private-query-cache';
 import { adminClient, inferAdditionalFields } from 'better-auth/client/plugins';
 import { apiKeyClient } from '@better-auth/api-key/client';
 import { createAuthClient } from 'better-auth/react';
@@ -10,6 +11,18 @@ import type { auth } from './auth';
  */
 export const authClient = createAuthClient({
   baseURL: getBaseUrl(),
+  fetchOptions: {
+    onSuccess: ({ request }) => {
+      const path = new URL(request.url).pathname;
+      if (
+        /\/api\/auth\/(?:sign-in\/|sign-up\/|sign-out$|delete-user$|admin\/(?:impersonate-user|stop-impersonating)$)/.test(
+          path
+        )
+      ) {
+        broadcastAuthChange();
+      }
+    },
+  },
   plugins: [
     // https://www.better-auth.com/docs/plugins/admin#add-the-client-plugin
     adminClient(),
