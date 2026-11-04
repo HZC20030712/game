@@ -5,6 +5,12 @@ import handler from '@tanstack/react-start/server-entry';
 import { localeMiddleware } from '@/locale/middleware';
 import { getUnavailableContentRedirect } from '@/lib/content-links';
 import { serverEnv } from '@/env/server';
+import { websiteConfig } from '@/config/website';
+import {
+  MULTIPART_OVERHEAD_BYTES,
+  withRequestBodyLimit,
+} from '@/lib/request-body';
+import { DEFAULT_MAX_FILE_SIZE } from '@/storage/constants';
 import {
   getTrustedExtensionOrigins,
   getTrustedOrigins,
@@ -60,13 +66,28 @@ export default {
       }
     }
 
-    const response = await localeMiddleware(request, () =>
-      handler.fetch(request, {
-        context: {
-          fromFetch: true,
-        },
-      })
-    );
+    const resolve = (boundedRequest: Request) =>
+      localeMiddleware(boundedRequest, () =>
+        handler.fetch(boundedRequest, {
+          context: {
+            fromFetch: true,
+          },
+        })
+      );
+    const multipart =
+      request.headers
+        .get('content-type')
+        ?.split(';')[0]
+        .trim()
+        .toLowerCase() === 'multipart/form-data';
+    const response = multipart
+      ? await withRequestBodyLimit(
+          request,
+          (websiteConfig.storage?.maxFileSize ?? DEFAULT_MAX_FILE_SIZE) +
+            MULTIPART_OVERHEAD_BYTES,
+          resolve
+        )
+      : await resolve(request);
 
     // Add CORS headers to extension responses (clone so headers stay mutable).
     if (isTrustedExtensionOrigin(origin, trustedExtensionOrigins)) {

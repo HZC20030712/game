@@ -76,6 +76,18 @@ To add another public folder (e.g. product images), add its prefix to `PUBLIC_FO
 
 ## Upload validation
 
+Before TanStack Start parses multipart form data, the Worker counts actual request
+bytes as they are read. The total body limit is `storage.maxFileSize` (default
+10 MiB) plus 64 KiB for multipart boundaries, fields and server-function context.
+A declared oversized Content-Length is rejected without reading; missing or
+understated lengths still cannot bypass the streamed byte count. Exceeding the
+limit cancels reading and returns HTTP 413 before the upload handler runs.
+
+The parser still materializes a bounded FormData body; this is not direct
+streaming from the client to R2. The upload handler passes the resulting File to
+the storage provider without an additional arrayBuffer/Buffer copy. The provider
+continues to enforce the exact per-file limit before writing to R2.
+
 `R2Provider.uploadFile` rejects an upload when:
 
 - the size exceeds `maxFileSize` (`FILE_TOO_LARGE`);
@@ -102,7 +114,7 @@ All use `authApiMiddleware`.
   - The entire operation holds the same user mutation lock as checkout creation and account deletion. A deletion marker blocks new uploads.
   - If the ownership insert fails, the handler attempts to remove the uploaded R2 object.
   - Storage errors are rethrown as `Error(message)`; other failures become a generic upload error.
-  - Uses `Buffer.from`, which relies on the `nodejs_compat` compatibility flag in `wrangler.jsonc`.
+  - Passes the parsed `File` directly to the provider, avoiding an extra full-file buffer allocation.
 - **listUserFiles** — `{ pageIndex, pageSize ≤ 100 }`; pages through the user's `userFiles` rows (newest first) and returns `{ items, total }`.
 - **deleteUserFile** — `{ id }`; looks up the user's `userFiles` row, deletes the R2 object, then deletes the row. New avatars also have ownership rows and can be deleted this way; historical untracked avatars cannot.
 

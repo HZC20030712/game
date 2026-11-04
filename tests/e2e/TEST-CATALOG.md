@@ -232,6 +232,17 @@ download endpoint, including TanStack Server Function CSRF protection.
 |---|---|---|
 | 1 | User can upload, read, and delete a private file | Sign in, upload a text file, verify its table row and authenticated response headers/body, replay the upload request from a cross-site origin and verify a 403 response, delete the file, and verify the row disappears. |
 
+### Upload request size limits
+
+**Files:** `specs/upload-limits.spec.ts`, `tests/unit/request-body.test.ts`
+
+- Reject multipart bodies larger than the configured file limit plus 64 KiB of
+  form overhead with HTTP 413 before the upload handler writes to D1 or R2.
+- Count actual streamed bytes even when Content-Length is absent or understated;
+  cancel reading at the limit. Keep the per-file size check in the R2 provider.
+- A normal authenticated upload, download and deletion still succeeds after an
+  oversized request is rejected.
+
 ## 8. Production Worker Smoke Test
 
 **File:** `production/production-smoke.spec.ts` | **Priority:** P0

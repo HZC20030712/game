@@ -96,14 +96,13 @@ export const uploadUserFile = createServerFn({ method: 'POST' })
     const { userId } = context;
     return withUserMutation(userId, async () => {
       try {
-        const buffer = Buffer.from(await data.file.arrayBuffer());
         const requestOrigin = getBaseUrl();
         const publicFolder = isPublicFolder(data.folder);
 
         // Public visibility does not remove ownership: avatars must be cleaned
         // up with the account just like private files.
         const result = await uploadFile(
-          buffer,
+          data.file,
           data.file.name,
           data.file.type,
           {
