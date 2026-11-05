@@ -275,6 +275,11 @@ download endpoint, including TanStack Server Function CSRF protection.
 **File:** `production/production-smoke.spec.ts` | **Priority:** P0
 
 Verifies the built Worker rather than the Vite development server.
+The optional external Crisp loader (`https://client.crisp.chat/l.js`) is
+fulfilled with an inert script in these local tests. Application resources and
+browser errors remain checked. Live chat availability and hosted widget
+behavior are outside this smoke suite; production application settings are
+unchanged.
 
 | # | Test name | Flow |
 |---|---|---|

@@ -4,6 +4,18 @@ import { hashPassword } from 'better-auth/crypto';
 import { getD1Database } from '../../../scripts/parse-wrangler';
 import { installPageHealthMonitor } from '../fixtures/page-health';
 
+test.beforeEach(async ({ page }) => {
+  // Keep application code and error checks real without requiring the optional
+  // hosted chat service to be reachable during local Worker verification.
+  await page.route('https://client.crisp.chat/l.js', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/javascript',
+      body: '/* External chat transport is outside the local smoke contract. */',
+    })
+  );
+});
+
 const ssrPages = [
   { path: '/' },
   { path: '/pricing' },
@@ -15,16 +27,7 @@ test('production Worker serves SSR pages and the health API', async ({
   page,
   request,
 }) => {
-  const runtimeErrors: string[] = [];
-  page.on('pageerror', (error) => runtimeErrors.push(error.message));
-  page.on('console', (message) => {
-    if (
-      message.type() === 'error' &&
-      !message.text().startsWith('Failed to load resource: net::')
-    ) {
-      runtimeErrors.push(message.text());
-    }
-  });
+  const monitor = installPageHealthMonitor(page);
 
   for (const { path } of ssrPages) {
     await test.step(path, async () => {
@@ -54,7 +57,7 @@ test('production Worker serves SSR pages and the health API', async ({
     headers: { 'x-e2e-secret': 'local-e2e-secret' },
   });
   expect(serviceHelper.status()).toBe(404);
-  expect(runtimeErrors).toEqual([]);
+  monitor.expectNoErrors('production SSR and API responses');
 });
 
 test('production hydration supports pricing selection and persisted authenticated changes', async ({
