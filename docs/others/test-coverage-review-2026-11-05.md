@@ -2,8 +2,35 @@
 
 ## Current result
 
-All three payment providers have a complete passing hosted sandbox run.
-The final `pnpm check` and built-production-Worker reruns both passed.
+The Waffo lifecycle expansion is implemented but not fully verified end to end.
+Real testing exposed and fixed replacement-subscription reconciliation
+(`fc60cf56`); the added sandbox journeys are committed as `3ef296af`. Provider
+refund execution succeeded, but local refund revocation and the full plan-change
+round-trip still need fresh passing runs. Do not treat the baseline results
+below as proof that these two new cases passed.
+
+The follow-up `pnpm check` passed lint, all 813 unit tests, the production build
+and types. Its local browser run finished with 86 passed and one failed:
+`private-query-cache.spec.ts` timed out closing the new account's API-key secret
+dialog after a cross-tab sign-in. The click target detached during navigation.
+That failure is outside the Waffo files changed here, but this full run is not
+green. The same case passed unchanged in a focused rerun (3.8 seconds); that
+single pass does not resolve the timing failure or replace a green full run.
+Locale parity (816 keys) and Knip also passed.
+
+The built-Worker rerun finished with one passed and one failed, and the failure
+repeated with tracing enabled. Pricing interaction, credential login, profile
+save and reload assertions completed, but the browser-health assertion caught
+`ERR_CONNECTION_CLOSED` loading `https://client.crisp.chat/l.js`. The failing
+resource is the external chat script. The error was not suppressed, no unrelated
+application code was changed, and this production run is not recorded as green.
+
+## Baseline result before the Waffo lifecycle follow-up
+
+All three payment providers passed their then-existing hosted sandbox suites.
+The baseline `pnpm check` and built-production-Worker reruns both passed.
+The two Waffo lifecycle cases added afterward are not included in these counts;
+their partial verification and remaining work are recorded below.
 No dependency versions were changed, and nothing was pushed or deployed.
 
 | Check | Observed result |
@@ -112,6 +139,56 @@ live GraphQL contract. The test compares local subscription status with the
 provider's actual `active` or `trialing` value. It waits for each hosted form
 field's asynchronous updates to settle before filling the next field. These
 changes were committed as `e4ca8878`; the temporary webhook was removed.
+
+## Waffo refund and plan-change follow-up
+
+Two real sandbox cases were added to `waffo-sandbox.spec.ts`: full merchant
+refund with local entitlement revocation, and immediate monthly → yearly →
+monthly subscription replacement. Neither complete case has a passing run yet.
+They remain required checks, not skips or mocked substitutes.
+
+The real plan-change run exposed a production bug: Waffo creates a new order
+and emits `subscription.plan_changed`, without the ordinary activation and
+cancellation pair. The handler previously rejected the new order because no
+local payment row existed. Commit `fc60cf56` verifies the old/new linkage and
+buyer, then atomically creates the replacement and retires the old entitlement.
+Six signed-event SQLite regressions cover replacement/replay/refund and invalid
+origins, ownership, pending state and transaction rollback. All 75 Waffo unit
+cases passed; the full unit rerun passed 55 files and 813 cases.
+
+A subsequent live run verified monthly-to-yearly replacement and a single
+correct local entitlement. It then failed because Waffo requires an explicit
+merchant amount or a trial for an immediate downgrade. The fixture now uses
+USD 1.00 for that downgrade and keeps `withTrial=false`. Another run stopped in
+the hosted cashier before the upgrade completed. Its browser trace showed
+`Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; the form
+was enabled before the payment connection opened. The helper now waits for
+that readiness signal and also supports saved-card CVV forms. The full
+round-trip and this latest helper change still need live verification.
+
+The merchant refund endpoint accepted a real full USD 199.00 Test Mode refund.
+The original three-minute wait expired while it was processing. A later
+read-only query confirmed provider success:
+
+- Payment: `PAY_3oP40OnZmvcJljEaaRhZZ3`.
+- Ticket: `TKT_79wqzzm9SfPeVciMPf1ONA`.
+- Submitted: 2026-11-05 11:07:20.940 UTC.
+- Executed: 2026-11-05 11:30:05.641 UTC (about 23 minutes later).
+- Result: `refundStatus=refunded`, `isFullyRefunded=true`, refunded USD 199.00,
+  with a successful refund record.
+
+This proves merchant refund execution is supported. It does not prove the
+local callback/revocation journey: the test had already cleaned up its user
+and temporary callback. The test now waits up to 35 minutes for execution,
+with a 40-minute total budget and 30-second steady polling. A fresh run must
+keep the callback alive and pass the local revocation assertions.
+
+The final sandbox restart was denied by automatic approval review because it
+would expose local port 3043 through a public tunnel and the reviewer did not
+accept the summarized prior consent. No alternate tunnel or tool was used to
+bypass the rejection. Live verification therefore remains incomplete. The
+eight temporary Waffo endpoints created during this follow-up were absent in
+a final read-only listing; no tunnel targeting the test ports remained.
 
 ## Cleanup and retained evidence
 

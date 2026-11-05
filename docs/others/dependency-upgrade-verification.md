@@ -91,8 +91,15 @@ that delivery path available. See the provider READMEs under `tests/e2e/`.
   manual revocation is required, as documented in the payment module.
 - Waffo: monthly/yearly/Lifetime checkout, live trial/active status matching,
   scheduled cancellation, settled callback state, and a read-only live GraphQL
-  query/status/refund-enum contract. Live refund and plan-change journeys remain
-  less complete than Stripe's suite.
+  query/status/refund-enum contract. Added lifecycle cases perform real full
+  merchant refunds and immediate monthly/yearly plan replacement. Refund success
+  requires a terminal provider result and local revocation, not merely an accepted
+  ticket; a provider-stalled refund is a failing check. The refund case allows
+  35 minutes for asynchronous execution, based on an observed 23-minute sandbox
+  refund. The two added lifecycle cases still require a complete passing run;
+  see [the dated coverage report](test-coverage-review-2026-11-05.md).
+  Scheduled next-period execution and the customer self-service portal are
+  separate boundaries.
 
 Do not count a blocked, interrupted, skipped, or mocked-only payment run as a
 live sandbox pass. Retain the failing trace, fix or explain the failure, and
