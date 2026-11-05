@@ -96,8 +96,9 @@ that delivery path available. See the provider READMEs under `tests/e2e/`.
   requires a terminal provider result and local revocation, not merely an accepted
   ticket; a provider-stalled refund is a failing check. The refund case allows
   35 minutes for asynchronous execution, based on an observed 23-minute sandbox
-  refund. The two added lifecycle cases still require a complete passing run;
-  see [the dated coverage report](test-coverage-review-2026-11-05.md).
+  refund. All seven cases, including both lifecycle additions, passed in one
+  complete live run on 2026-11-05 (13.7 minutes); see
+  [the dated coverage report](test-coverage-review-2026-11-05.md).
   Scheduled next-period execution and the customer self-service portal are
   separate boundaries.
 

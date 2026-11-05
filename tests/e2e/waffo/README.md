@@ -232,17 +232,22 @@ The refund case allows 35 minutes for provider execution (40 minutes for the
 whole test): an observed Test Mode refund completed about 23 minutes after
 submission. Keep the tunnel running throughout. A timeout remains a failure;
 late provider completion after fixture cleanup does not prove local revocation.
+The long status poll retries an SDK `UND_ERR_CONNECT_TIMEOUT` only on the
+read-only query and records a test annotation. API/schema failures still fail
+immediately, refund submission is never repeated, and retries do not extend
+the deadline.
+
 The hosted checkout helper waits for the payment-WebSocket readiness signal
 on `checkout-sandbox.waffo.com`. An enabled form alone is insufficient there:
 submitting before the connection opens throws `InvalidStateError`. Waffo also
 serves `cashier-sandbox.waffo.com`, which does not emit that signal; its form
 uses the ordinary field and submit readiness checks.
 
-Verification status as of 2026-11-05: the complete monthly-to-yearly-to-monthly
-journey passed in a focused live run, including local entitlement handoff,
-order linkage and billing periods. A real full refund reached provider success
-after the original test timed out; its local revocation path is being verified
-with the extended deadline. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
+Verification status as of 2026-11-05: all seven cases passed in one complete
+live run (13.7 minutes). This includes full refund execution, the real callback
+and local entitlement revocation, plus monthly-to-yearly-to-monthly replacement
+with order linkage, billing periods and exactly one paid entitlement. The
+refund case took 10.2 minutes. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
 
 ```bash
 pnpm e2e:waffo -- --grep 'merchant refund|immediate plan'

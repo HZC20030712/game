@@ -2,12 +2,18 @@
 
 ## Current result
 
-The Waffo lifecycle expansion is implemented but not fully verified end to end.
+The expanded Waffo sandbox suite passed all seven tests in one complete run
+(13.7 minutes), including full merchant refund → real callback → local access
+revocation, and immediate monthly → yearly → monthly plan replacement. The
+refund case took 10.2 minutes and the plan-change case took 1.3 minutes. The
+runner exited successfully and its final record contains no failed tests.
+
 Real testing exposed and fixed replacement-subscription reconciliation
-(`fc60cf56`); the added sandbox journeys are committed as `3ef296af`. Provider
-refund execution succeeded, but local refund revocation and the full plan-change
-round-trip still need fresh passing runs. Do not treat the baseline results
-below as proof that these two new cases passed.
+(`fc60cf56`). The sandbox journeys were added in `3ef296af`, followed by cashier
+compatibility (`05d03b3c`), the correct refund entitlement assertion (`6ee25bb1`),
+and bounded read-only connection-timeout retries (`102cfdc3`). No dependency
+versions were changed. The payment result does not make the separate local and
+production browser checks below green.
 
 The follow-up `pnpm check` passed lint, all 813 unit tests, the production build
 and types. Its local browser run finished with 86 passed and one failed:
@@ -30,7 +36,7 @@ application code was changed, and this production run is not recorded as green.
 All three payment providers passed their then-existing hosted sandbox suites.
 The baseline `pnpm check` and built-production-Worker reruns both passed.
 The two Waffo lifecycle cases added afterward are not included in these counts;
-their partial verification and remaining work are recorded below.
+their final verification and diagnostic history are recorded below.
 No dependency versions were changed, and nothing was pushed or deployed.
 
 | Check | Observed result |
@@ -144,8 +150,10 @@ changes were committed as `e4ca8878`; the temporary webhook was removed.
 
 Two real sandbox cases were added to `waffo-sandbox.spec.ts`: full merchant
 refund with local entitlement revocation, and immediate monthly → yearly →
-monthly subscription replacement. Neither complete case has a passing run yet.
-They remain required checks, not skips or mocked substitutes.
+monthly subscription replacement. Both passed in the final seven-test live
+run. The complete plan-change case also passed earlier in a focused live run
+(1.4 minutes). The final refund case kept the callback and local fixture alive
+until the provider completed the refund and all local assertions passed.
 
 The real plan-change run exposed a production bug: Waffo creates a new order
 and emits `subscription.plan_changed`, without the ordinary activation and
@@ -163,8 +171,11 @@ USD 1.00 for that downgrade and keeps `withTrial=false`. Another run stopped in
 the hosted cashier before the upgrade completed. Its browser trace showed
 `Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; the form
 was enabled before the payment connection opened. The helper now waits for
-that readiness signal and also supports saved-card CVV forms. The full
-round-trip and this latest helper change still need live verification.
+that readiness signal for `checkout-sandbox.waffo.com` and also supports
+saved-card CVV forms. Waffo additionally serves `cashier-sandbox.waffo.com`,
+which does not use that signal. Commit `05d03b3c` handles both variants. The
+focused live round-trip then passed, including both replacement relationships,
+local product/interval/period checks, and exactly one paid entitlement.
 
 The merchant refund endpoint accepted a real full USD 199.00 Test Mode refund.
 The original three-minute wait expired while it was processing. A later
@@ -177,27 +188,47 @@ read-only query confirmed provider success:
 - Result: `refundStatus=refunded`, `isFullyRefunded=true`, refunded USD 199.00,
   with a successful refund record.
 
-This proves merchant refund execution is supported. It does not prove the
-local callback/revocation journey: the test had already cleaned up its user
-and temporary callback. The test now waits up to 35 minutes for execution,
-with a 40-minute total budget and 30-second steady polling. A fresh run must
-keep the callback alive and pass the local revocation assertions.
+That earlier provider-only result did not prove the local callback/revocation
+journey because its test user and callback had already been removed. A fresh
+run kept them alive: ticket `TKT_5cxUuTYzUUgUnL0Irl6WhR` executed at
+2026-11-05 14:30:05.425 UTC, and its real callback set the local payment to
+`paid=false`. The test then failed an incorrect expectation that the original
+order status must become `canceled`. The documented refund contract preserves
+the completed purchase status and revokes access through `paid=false`; the
+entitlement query requires `paid=true`. Commit `6ee25bb1` corrects that test
+expectation while retaining terminal provider success and zero paid-entitlement
+assertions. A later run encountered an SDK connection timeout during the long
+refund-status poll. Commit `102cfdc3` retries only the observed
+`UND_ERR_CONNECT_TIMEOUT` on that read path, with a test annotation and the
+original deadline. Refund submission is not retried; API/schema and business
+contract failures still fail immediately. The final full run passed with these
+corrections, including the zero paid-entitlement check.
 
-The final sandbox restart was denied by automatic approval review because it
+The test waits up to 35 minutes for execution, with a 40-minute total budget
+and 30-second steady polling, keeping the callback alive through local checks.
+
+An earlier sandbox restart was denied by automatic approval review because it
 would expose local port 3043 through a public tunnel and the reviewer did not
-accept the summarized prior consent. No alternate tunnel or tool was used to
-bypass the rejection. Live verification therefore remains incomplete. The
-eight temporary Waffo endpoints created during this follow-up were absent in
-a final read-only listing; no tunnel targeting the test ports remained.
+accept the summarized prior consent. After the user explicitly renewed that
+permission, verification resumed with isolated Test Mode callbacks. The eight
+endpoints from the earlier attempt and all five callbacks created after renewed
+permission were absent in the final read-only cleanup listing.
 
 ## Cleanup and retained evidence
 
 The temporary Creem and Waffo webhook endpoints were removed in each runner's
-cleanup path. A final read-only provider listing found none of the eight
-recorded temporary endpoint IDs; Waffo's listing included test-mode endpoints,
+cleanup path. A final read-only provider listing found none of the 21 recorded
+temporary endpoint IDs (18 Waffo and 3 Creem); Waffo's listing included test-mode
+endpoints,
 and Creem's original developer endpoint remained present. No Cloudflared
 process targeting the test ports remained. The final decline-only run opened
 no public tunnel and created no webhook endpoint.
+
+The successful Waffo run also logged retryable missing-row webhook errors.
+Sandbox fixture cleanup removes local rows while asynchronous provider
+deliveries can still arrive. The seven passing journeys verify their own
+required persisted outcomes; they do not mean every sandbox webhook delivery
+returned HTTP 200. Missing-row retry behavior remains covered by unit tests.
 
 Passing runs and failed diagnostic runs retain local artifacts under ignored
 `.output/upgrade-*` directories. Raw historical SDK logs can contain the exposed
