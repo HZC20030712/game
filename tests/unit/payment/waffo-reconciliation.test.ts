@@ -161,6 +161,25 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
   });
 
   test.each([
+    'subscription.activated',
+    'subscription.recovered',
+  ])('%s preserves a current trialing subscription and later activation', async (type) => {
+    if (type === 'subscription.activated') {
+      await client.execute("DELETE FROM payment WHERE id='ORD_subscription'");
+    }
+    mocks.query.mockResolvedValue(snapshot({ status: 'trialing' }));
+    await dispatch(type);
+    expect(await row()).toMatchObject({
+      status: 'trialing',
+      paid: 1,
+      period_end: Date.parse('2026-11-08'),
+    });
+    mocks.query.mockResolvedValue(snapshot({ status: 'active' }));
+    await dispatch('subscription.renewed');
+    expect(await row()).toMatchObject({ status: 'active', paid: 1 });
+  });
+
+  test.each([
     'subscription.canceled',
     'refund.succeeded',
   ])('a concurrent %s survives a late active snapshot and activation replay', async (restrictiveEvent) => {

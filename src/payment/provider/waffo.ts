@@ -46,6 +46,7 @@ const subscriptionSnapshotSchema = z.object({
   id: z.string().min(1),
   status: z.enum([
     'active',
+    'trialing',
     'canceling',
     'past_due',
     'canceled',
@@ -545,6 +546,8 @@ export class WaffoProvider implements PaymentProvider {
         return 'canceled';
       case 'active':
         return 'active';
+      case 'trialing':
+        return 'trialing';
       default:
         throw new Error(`Unknown Waffo subscription status: ${status}`);
     }
