@@ -40,7 +40,7 @@ Never point fixture helpers at a deployed application.
 
 | Area | Automated evidence | Remaining boundary |
 | --- | --- | --- |
-| Authentication and sessions | Actual Better Auth with SQLite/migrations; browser signup/login, verification recovery, password change, successful emailed-token password reset, replay rejection, cookie/bearer checks, callback URLs, identity switching and cross-tab signout | Installed Google JWT verification covers signatures, audience, issuer, expiry, nonce and profile mapping with intercepted JWKS transport; live Google/extension login remains separate |
+| Authentication and sessions | Actual Better Auth with SQLite/migrations; browser signup/login, verification recovery, password change, successful emailed-token password reset, replay rejection, cookie/bearer checks, callback URLs, identity switching and cross-tab signout; installed Google JWT signature, audience, issuer, expiry, nonce and profile mapping with intercepted JWKS transport | Live Google/extension login remains separate |
 | Account deletion and API keys | Actual deletion hooks and API-key plugin; self/admin key revocation, other-owner isolation, failure/retry, emailed confirmation, private-file/avatar cleanup, UI key CRUD | External payment cancellation is separate from local account removal |
 | Admin and API authorization | Actual Worker guest/non-admin API rejection and forbidden ban requests, role redirects, search, ban/unban and failure recovery | Exhaustive combinations of pagination, sorting and filters are not covered |
 | R2 and file management | Real local Worker/R2 uploads, reads, deletion, anonymous/non-owner private-file denial, public avatars, upload quotas; direct R2 page traversal/head/body checks with cleanup | Local binding behavior does not prove deployed IAM, bucket policy or network availability |
@@ -82,12 +82,17 @@ that delivery path available. See the provider READMEs under `tests/e2e/`.
 
 - Stripe: monthly/yearly checkout, Customer Portal plan changes, Lifetime,
   zero-cost checkout, declined card, cancellation and full refund.
-- Creem: monthly/yearly/Lifetime checkout, declined card and scheduled
-  cancellation. Time-dependent renewal and refund behavior are not a complete
-  hosted-browser journey in this suite.
-- Waffo: monthly/yearly/Lifetime checkout, receipt/lifecycle separation, and a
-  read-only live GraphQL query/enum contract. Live cancellation/refund/plan-change
-  journeys are not currently equivalent in coverage to Stripe's suite.
+- Creem: monthly/yearly/Lifetime checkout, provider-confirmed declined card and
+  scheduled cancellation. Real SDK transport tests also prevent raw credential
+  logging when `CREEM_DEBUG` is `true` or `false`. If a system proxy prevents
+  hosted navigation, use the documented `CREEM_E2E_DIRECT_NETWORK=true` browser
+  option. Time-dependent renewal is not a complete hosted-browser journey.
+  Refunds/disputes do not automatically revoke access in the current provider;
+  manual revocation is required, as documented in the payment module.
+- Waffo: monthly/yearly/Lifetime checkout, live trial/active status matching,
+  scheduled cancellation, settled callback state, and a read-only live GraphQL
+  query/status/refund-enum contract. Live refund and plan-change journeys remain
+  less complete than Stripe's suite.
 
 Do not count a blocked, interrupted, skipped, or mocked-only payment run as a
 live sandbox pass. Retain the failing trace, fix or explain the failure, and
