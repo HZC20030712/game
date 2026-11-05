@@ -51,11 +51,15 @@ export const createCheckoutSession = createServerFn({ method: 'POST' })
       const normalizedSuccessUrl = normalizePaymentReturnUrl(successUrl);
       const normalizedCancelUrl = normalizePaymentReturnUrl(cancelUrl);
       const locale = getLocale();
-      const provider = getPaymentProvider();
       const plan = findPlanByPriceId(priceId);
       if (!plan || plan.id !== planId) {
         throw new Error('Price does not belong to the selected plan');
       }
+      const price = plan.prices.find((item) => item.priceId === priceId);
+      if (plan.disabled || plan.isFree || !price || price.disabled) {
+        throw new Error('Price is not available for purchase');
+      }
+      const provider = getPaymentProvider();
       const hostsPostCheckoutPage = provider.hostsPostCheckoutPage === true;
       const checkoutId = crypto.randomUUID();
       const paymentReference = hostsPostCheckoutPage ? checkoutId : undefined;

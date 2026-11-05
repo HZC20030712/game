@@ -569,3 +569,9 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Blog lists deliver only the requested locale's page of summaries; detail navigation retrieves the selected article's compiled HTML.
 - Blog articles, published changelog releases, and legal pages preserve direct loading, client navigation, locale selection, and existing missing-translation redirects.
 - Content responses omit source Markdown and unrelated documents; Markdown parsing runs during content generation rather than route loading.
+
+## Retired payment prices
+
+- Pricing cards select an enabled price for the requested billing interval, even when a retired price precedes it.
+- New checkout rejects disabled plans or prices before creating a checkout intent or contacting a payment provider.
+- Existing purchases continue to resolve their historical plan and price for billing and webhook processing.

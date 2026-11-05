@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
+  findPlanByPriceId: vi.fn(),
   getPaymentProvider: vi.fn(),
   createCheckout: vi.fn(),
   createCustomerPortal: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/lib/urls', () => ({
   getCanonicalUrl: (path: string) => `https://example.test${path}`,
 }));
 vi.mock('@/lib/price-plan', () => ({
-  findPlanByPriceId: () => ({ id: 'pro' }),
+  findPlanByPriceId: mocks.findPlanByPriceId,
   getAllPricePlans: vi.fn(),
 }));
 
@@ -113,6 +114,10 @@ describe('payment security boundaries', () => {
         'utf8'
       )
     );
+    mocks.findPlanByPriceId.mockReturnValue({
+      id: 'pro',
+      prices: [{ priceId: 'price_monthly' }],
+    });
     mocks.getDb.mockReturnValue(db);
     mocks.getPaymentProvider.mockReturnValue({});
     mocks.createCheckout.mockResolvedValue({
@@ -125,6 +130,30 @@ describe('payment security boundaries', () => {
   });
 
   afterAll(() => client.close());
+
+  test.each([
+    'plan',
+    'price',
+  ])('rejects a disabled %s before creating checkout state', async (disabled) => {
+    mocks.findPlanByPriceId.mockReturnValue({
+      id: 'pro',
+      disabled: disabled === 'plan',
+      prices: [{ priceId: 'price_monthly', disabled: disabled === 'price' }],
+    });
+    await expect(
+      checkout({
+        context: { userId: 'user_a' },
+        data: {
+          planId: 'pro',
+          priceId: 'price_monthly',
+        },
+      })
+    ).rejects.toThrow('Price is not available for purchase');
+    expect(mocks.createCheckout).not.toHaveBeenCalled();
+    expect(mocks.getPaymentProvider).not.toHaveBeenCalled();
+    const intents = await client.execute('SELECT * FROM account_checkout');
+    expect(intents.rows).toHaveLength(0);
+  });
 
   test.each([
     [
@@ -346,6 +375,10 @@ describe('payment security boundaries', () => {
       await client.execute('DELETE FROM account_checkout');
       await client.execute('DELETE FROM account_deletion');
       await client.execute('DELETE FROM user_mutation_lock');
+      mocks.findPlanByPriceId.mockReturnValue({
+        id: 'pro',
+        prices: [{ priceId: 'price_monthly' }],
+      });
       mocks.getDb.mockReturnValue(db);
       mocks.getPaymentProvider.mockReturnValue({});
       mocks.createCheckout.mockReset();
