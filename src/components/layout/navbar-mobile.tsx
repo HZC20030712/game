@@ -1,3 +1,4 @@
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { m } from '@/locale/paraglide/messages';
 import { getNavbarLinks } from '@/config/navbar-config';
 import { authClient } from '@/auth/client';
@@ -24,7 +25,7 @@ import { websiteConfig } from '@/config/website';
 import {
   Dialog,
   DialogClose,
-  DialogContent,
+  DialogPortal,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
@@ -58,26 +59,31 @@ export function NavbarMobile({ className, ...props }: NavbarMobileProps) {
     return () => media.removeEventListener('change', closeOnDesktop);
   }, []);
   if (!mounted) return null;
+  const brandLink = (
+    <Link to="/" className="flex items-center gap-2">
+      <Logo />
+      <span className="text-xl font-semibold">
+        {websiteConfig.metadata?.name}
+      </span>
+    </Link>
+  );
+  const userButton =
+    websiteConfig.auth?.enable &&
+    (isPending ? (
+      <Skeleton className="size-8 rounded-full" />
+    ) : user ? (
+      <UserButtonMobile user={user} />
+    ) : null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <div
         className={cn('flex items-center justify-between', className)}
         {...props}
       >
-        <Link to="/" className="flex items-center gap-2">
-          <Logo />
-          <span className="text-xl font-semibold">
-            {websiteConfig.metadata?.name}
-          </span>
-        </Link>
+        {brandLink}
 
         <div className="flex items-center gap-4">
-          {websiteConfig.auth?.enable &&
-            (isPending ? (
-              <Skeleton className="size-8 rounded-full" />
-            ) : user ? (
-              <UserButtonMobile user={user} />
-            ) : null)}
+          {userButton}
           <DialogTrigger
             render={
               <Button
@@ -95,138 +101,153 @@ export function NavbarMobile({ className, ...props }: NavbarMobileProps) {
         </div>
       </div>
 
-      <DialogContent
-        data-testid="mobile-navigation"
-        showCloseButton={false}
-        initialFocus={closeButtonRef}
-        className="inset-0 top-0 left-0 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none bg-background p-0 sm:max-w-none"
-      >
-        <div className="flex items-center justify-between border-b p-4">
-          <DialogTitle>{m.common_mobile_navigation()}</DialogTitle>
-          <DialogClose
-            ref={closeButtonRef}
-            render={
-              <Button
-                data-testid="mobile-nav-close"
-                variant="ghost"
-                size="icon"
-                aria-label={m.admin_users_close()}
-              >
-                <IconX className="size-4" />
-              </Button>
-            }
-          />
-        </div>
-        <div className="flex flex-1 flex-col items-start gap-4 p-4">
-          {websiteConfig.auth?.enable && !user && (
-            <div className="flex w-full flex-col gap-4">
-              <LoginWrapper mode="redirect" asChild>
-                <Button
-                  data-testid="mobile-nav-login-trigger"
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  className="w-full"
-                  onClick={() => setOpen(false)}
-                >
-                  {m.auth_common_login()}
-                </Button>
-              </LoginWrapper>
-              <Link
-                data-testid="mobile-nav-signup-link"
-                to={Routes.Register}
-                onClick={() => setOpen(false)}
-                className={cn(buttonVariants({ size: 'lg' }), 'w-full')}
-              >
-                {m.auth_common_signup()}
-              </Link>
+      <DialogPortal>
+        <DialogPrimitive.Popup
+          data-testid="mobile-navigation"
+          initialFocus={closeButtonRef}
+          className="fixed inset-0 z-50 flex h-dvh flex-col bg-background outline-none"
+        >
+          <DialogTitle className="sr-only">
+            {m.common_mobile_navigation()}
+          </DialogTitle>
+          <div className="flex h-14.25 shrink-0 items-start justify-between px-4 pt-4">
+            {brandLink}
+            <div className="flex items-center gap-4">
+              {userButton}
+              <DialogClose
+                ref={closeButtonRef}
+                render={
+                  <Button
+                    data-testid="mobile-nav-close"
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={m.admin_users_close()}
+                    className="size-8 rounded-md border"
+                  >
+                    <IconX className="size-4" />
+                  </Button>
+                }
+              />
             </div>
-          )}
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex flex-1 flex-col items-start gap-4 p-4">
+              {websiteConfig.auth?.enable && !user && (
+                <div className="flex w-full flex-col gap-4">
+                  <LoginWrapper mode="redirect" asChild>
+                    <Button
+                      data-testid="mobile-nav-login-trigger"
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      className="w-full"
+                      onClick={() => setOpen(false)}
+                    >
+                      {m.auth_common_login()}
+                    </Button>
+                  </LoginWrapper>
+                  <Link
+                    data-testid="mobile-nav-signup-link"
+                    to={Routes.Register}
+                    onClick={() => setOpen(false)}
+                    className={cn(buttonVariants({ size: 'lg' }), 'w-full')}
+                  >
+                    {m.auth_common_signup()}
+                  </Link>
+                </div>
+              )}
 
-          <ul className="w-full space-y-1">
-            {menuLinks?.map((item) => {
-              const active = item.href
-                ? isLinkActive(item.href, pathname)
-                : item.items?.some((sub) => isLinkActive(sub.href, pathname));
-              return (
-                <li key={item.title} className="py-1">
-                  {item.items ? (
-                    <Collapsible>
-                      <CollapsibleTrigger
-                        render={
-                          <Button
-                            data-testid={
-                              item.items[0]?.href === Routes.About
-                                ? 'mobile-nav-group-pages'
-                                : undefined
-                            }
-                            type="button"
-                            variant="ghost"
-                            className={cn(
-                              mobileLinkClass,
-                              'justify-between bg-transparent text-left',
-                              active && mobileLinkActiveClass
-                            )}
-                          >
-                            {item.title}
-                            <IconChevronRight className="size-4" />
-                          </Button>
-                        }
-                      />
-                      <CollapsibleContent className="pl-2">
-                        <ul className="mt-2 space-y-2">
-                          {item.items.map((sub) => (
-                            <li key={sub.title}>
-                              <Link
-                                to={sub.href ?? '#'}
-                                target={sub.external ? '_blank' : undefined}
-                                rel={
-                                  sub.external
-                                    ? 'noopener noreferrer'
+              <ul className="w-full space-y-1">
+                {menuLinks?.map((item) => {
+                  const active = item.href
+                    ? isLinkActive(item.href, pathname)
+                    : item.items?.some((sub) =>
+                        isLinkActive(sub.href, pathname)
+                      );
+                  return (
+                    <li key={item.title} className="py-1">
+                      {item.items ? (
+                        <Collapsible>
+                          <CollapsibleTrigger
+                            render={
+                              <Button
+                                data-testid={
+                                  item.items[0]?.href === Routes.About
+                                    ? 'mobile-nav-group-pages'
                                     : undefined
                                 }
-                                onClick={() => setOpen(false)}
+                                type="button"
+                                variant="ghost"
                                 className={cn(
-                                  mobileSubLinkClass,
-                                  isLinkActive(sub.href, pathname) &&
-                                    mobileLinkActiveClass
+                                  mobileLinkClass,
+                                  'justify-between bg-transparent text-left',
+                                  active && mobileLinkActiveClass
                                 )}
                               >
-                                {sub.icon ? (
-                                  <sub.icon className="size-4 shrink-0" />
-                                ) : null}
-                                {sub.title}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  ) : (
-                    <Link
-                      to={item.href ?? '#'}
-                      target={item.external ? '_blank' : undefined}
-                      rel={item.external ? 'noopener noreferrer' : undefined}
-                      onClick={() => setOpen(false)}
-                      className={cn(
-                        mobileLinkClass,
-                        active && mobileLinkActiveClass
+                                {item.title}
+                                <IconChevronRight className="size-4" />
+                              </Button>
+                            }
+                          />
+                          <CollapsibleContent className="pl-2">
+                            <ul className="mt-2 space-y-2">
+                              {item.items.map((sub) => (
+                                <li key={sub.title}>
+                                  <Link
+                                    to={sub.href ?? '#'}
+                                    target={sub.external ? '_blank' : undefined}
+                                    rel={
+                                      sub.external
+                                        ? 'noopener noreferrer'
+                                        : undefined
+                                    }
+                                    onClick={() => setOpen(false)}
+                                    className={cn(
+                                      mobileSubLinkClass,
+                                      isLinkActive(sub.href, pathname) &&
+                                        mobileLinkActiveClass
+                                    )}
+                                  >
+                                    {sub.icon ? (
+                                      <sub.icon className="size-4 shrink-0" />
+                                    ) : null}
+                                    {sub.title}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </CollapsibleContent>
+                        </Collapsible>
+                      ) : (
+                        <Link
+                          to={item.href ?? '#'}
+                          target={item.external ? '_blank' : undefined}
+                          rel={
+                            item.external ? 'noopener noreferrer' : undefined
+                          }
+                          onClick={() => setOpen(false)}
+                          className={cn(
+                            mobileLinkClass,
+                            active && mobileLinkActiveClass
+                          )}
+                        >
+                          {item.title}
+                        </Link>
                       )}
-                    >
-                      {item.title}
-                    </Link>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                    </li>
+                  );
+                })}
+              </ul>
 
-          <div className="mt-auto w-full border-t border-border/50 p-4 flex items-center justify-end gap-2">
-            <LocaleSwitcher onLocaleChange={() => setOpen(false)} />
-            <ModeSwitcherHorizontal />
+              <div className="mt-auto w-full border-t border-border/50 p-4 flex items-center justify-end gap-2">
+                <LocaleSwitcher onLocaleChange={() => setOpen(false)} />
+                <ModeSwitcherHorizontal />
+              </div>
+            </div>
           </div>
-        </div>
-      </DialogContent>
+        </DialogPrimitive.Popup>
+      </DialogPortal>
     </Dialog>
   );
 }
