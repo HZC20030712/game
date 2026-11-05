@@ -72,3 +72,28 @@ Maintainer decision, translated: **"Ignore this issue; this is intentional. Anon
 - Do not add authentication, double opt-in, rate limiting, or changes to the re-subscription policy as part of this audit recommendation.
 - Preserve the verified-email gate for automatic subscriptions after signup. That authenticated signup flow is separate from the public newsletter form.
 - Revisit subscription restrictions only if product requirements change; anonymous access alone is not a defect to fix.
+
+## Keep Dashboard data as a demonstration
+
+Confirmed on: 2026-11-05.
+
+Maintainer decision, translated: **"The Dashboard uses demonstration data for the demo website. Some limitations are acceptable; this is intentional."**
+
+- Keep Dashboard sample metrics, charts, and records as demonstration data. Do not replace them with real business queries or invent analytics requirements as part of this audit.
+- The absence of a live business data source is not an outstanding defect. Further Dashboard behavior should follow explicit product requirements.
+- This decision does not exempt unrelated authentication, authorization, or runtime failures in the Dashboard from investigation.
+
+## Keep release checks manual; do not add PR automation
+
+Confirmed on: 2026-11-05.
+
+Maintainer decision, translated: **"Skip this item too. Keep manual execution; do not add automatic PR checks."**
+
+- Keep the existing check, build, test, and migration-validation commands available for manual execution.
+- Do not add a `pull_request` workflow, required PR status checks, or merge gates for the audit's C3 recommendation.
+- Preserve existing deployment automation; this decision does not request its removal or expansion.
+- The absence of automatic PR checks is an accepted workflow choice, not an outstanding audit fix. Revisit it only if the maintainer changes this requirement.
+
+## Review unused code against the template's extension surface
+
+Knip policy and the rationale for retained optional development tools and documented public APIs are recorded in [Unused-code checks](./code-hygiene.md). Read that inventory before treating intentionally unconsumed template capabilities as dead code. These exceptions do not suppress dependency-security advisories.
