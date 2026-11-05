@@ -141,6 +141,9 @@ export class CreemProvider implements PaymentProvider {
     this.client = new Creem({
       apiKey,
       serverIdx: isDebug ? 1 : 0,
+      // The SDK treats even CREEM_DEBUG=false as enabling raw HTTP logs,
+      // including API keys. Keep sandbox selection separate from logging.
+      debugLogger: { group() {}, groupEnd() {}, log() {} },
     });
   }
 
