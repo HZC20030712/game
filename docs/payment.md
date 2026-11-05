@@ -140,6 +140,27 @@ Partial refunds do not revoke access.
 
 ---
 
+### Stripe subscription synchronization
+
+`customer.subscription.updated` is a signal to retrieve the current subscription
+from Stripe, not a snapshot to replay into the database. `invoice.paid` uses the
+same synchronization path for existing subscriptions. State, price, interval,
+periods, and cleared trial dates come from that fresh response.
+
+The local row is read before the provider request. Writes compare its `updatedAt`
+value and advance it by at least one millisecond, even within the same clock tick.
+If another webhook changed the row while the request was running, the handler
+reads the row and Stripe subscription again. After three conflicts it fails for
+provider retry rather than applying an older response. This is a local concurrency
+revision; it does not use Stripe's second-resolution `event.created` for ordering.
+
+A signed `customer.subscription.deleted` event records terminal cancellation and
+advances the same revision. Canceled and incomplete-expired subscriptions are not
+reactivated under the same subscription ID. Missing rows and provider read failures
+are retried, so lifecycle events delivered before checkout are not silently lost.
+Duplicate events may trigger another current-state read, but do not replay the
+one-time purchase notification or restore refunded Lifetime access.
+
 ## Creem
 
 [Creem](https://creem.io) is a merchant-of-record (MoR) payment platform. It handles global tax compliance, payouts, and provides a simpler setup compared to Stripe.
