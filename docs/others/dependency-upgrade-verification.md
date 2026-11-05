@@ -49,7 +49,7 @@ Never point fixture helpers at a deployed application.
 | Area | Automated evidence | Remaining boundary |
 | --- | --- | --- |
 | Authentication and sessions | Actual Better Auth with SQLite/migrations; browser signup/login, verification recovery, password change, successful emailed-token password reset, replay rejection, cookie/bearer checks, callback URLs, identity switching and cross-tab signout; installed Google JWT signature, audience, issuer, expiry, nonce and profile mapping with intercepted JWKS transport | Live Google/extension login remains separate |
-| Account deletion and API keys | Actual deletion hooks and API-key plugin; self/admin key revocation, other-owner isolation, failure/retry, emailed confirmation, private-file/avatar cleanup, UI key CRUD | External payment cancellation is separate from local account removal |
+| API keys | Actual API-key plugin; other-owner isolation, UI key CRUD | — |
 | Admin and API authorization | Actual Worker guest/non-admin API rejection and forbidden ban requests, role redirects, search, ban/unban and failure recovery | Exhaustive combinations of pagination, sorting and filters are not covered |
 | R2 and file management | Real local Worker/R2 uploads, reads, deletion, anonymous/non-owner private-file denial, public avatars, upload quotas; direct R2 page traversal/head/body checks with cleanup | Local binding behavior does not prove deployed IAM, bucket policy or network availability |
 | KV | Real local JSON round trip, prefix invalidation, unrelated-key preservation and cleanup; unit TTL, cursor traversal and fail-open cases | Local KV does not model global eventual consistency |

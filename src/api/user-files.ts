@@ -1,4 +1,3 @@
-import { withUserMutation } from '@/auth/account-deletion';
 import { getDb } from '@/db';
 import { userFiles } from '@/db/app.schema';
 import { getBaseUrl } from '@/lib/urls';
@@ -95,55 +94,53 @@ export const uploadUserFile = createServerFn({ method: 'POST' })
   .middleware([authApiMiddleware])
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    return withUserMutation(userId, async () => {
+    try {
+      await assertUserStorageQuota(userId, data.file.size);
+      const requestOrigin = getBaseUrl();
+      const publicFolder = isPublicFolder(data.folder);
+
+      // Public visibility does not remove ownership: avatars are tracked and
+      // count toward per-user storage quotas just like private files.
+      const result = await uploadFile(
+        data.file,
+        data.file.name,
+        data.file.type,
+        {
+          folder: data.folder,
+          userId,
+          requestOrigin,
+        }
+      );
+
       try {
-        await assertUserStorageQuota(userId, data.file.size);
-        const requestOrigin = getBaseUrl();
-        const publicFolder = isPublicFolder(data.folder);
-
-        // Public visibility does not remove ownership: avatars must be cleaned
-        // up with the account just like private files.
-        const result = await uploadFile(
-          data.file,
-          data.file.name,
-          data.file.type,
-          {
-            folder: data.folder,
-            userId,
-            requestOrigin,
-          }
-        );
-
-        try {
-          if (!result.metadata)
-            throw new Error('Missing upload ownership metadata');
-          const db = getDb();
-          const now = result.metadata.uploadedAt;
-          await db.insert(userFiles).values({
-            id: result.metadata.id,
-            userId,
-            filename: result.metadata.filename,
-            originalName: result.metadata.originalName,
-            contentType: result.metadata.contentType,
-            size: result.metadata.size,
-            r2Key: result.metadata.r2Key,
-            createdAt: now,
-            updatedAt: now,
-            isPublic: publicFolder || (data.isPublic ?? false),
-            description: data.description ?? null,
-          });
-        } catch (error) {
-          // Do not leave an untracked object after a failed ownership write.
-          await deleteFile(result.key);
-          throw error;
-        }
-
-        return result;
+        if (!result.metadata)
+          throw new Error('Missing upload ownership metadata');
+        const db = getDb();
+        const now = result.metadata.uploadedAt;
+        await db.insert(userFiles).values({
+          id: result.metadata.id,
+          userId,
+          filename: result.metadata.filename,
+          originalName: result.metadata.originalName,
+          contentType: result.metadata.contentType,
+          size: result.metadata.size,
+          r2Key: result.metadata.r2Key,
+          createdAt: now,
+          updatedAt: now,
+          isPublic: publicFolder || (data.isPublic ?? false),
+          description: data.description ?? null,
+        });
       } catch (error) {
-        if (error instanceof UploadError || error instanceof StorageError) {
-          throw new Error(error.message);
-        }
-        throw new Error('Something went wrong while uploading the file');
+        // Do not leave an untracked object after a failed ownership write.
+        await deleteFile(result.key);
+        throw error;
       }
-    });
+
+      return result;
+    } catch (error) {
+      if (error instanceof UploadError || error instanceof StorageError) {
+        throw new Error(error.message);
+      }
+      throw new Error('Something went wrong while uploading the file');
+    }
   });

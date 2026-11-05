@@ -43,9 +43,6 @@ export const Route = createFileRoute('/api/e2e/users')({
             { status: 400 }
           );
         }
-        if (url.searchParams.get('deletionEmail') === 'true') {
-          return Response.json({ url: getAuthEmail('deleteAccount', email) });
-        }
         if (url.searchParams.get('passwordResetEmail') === 'true') {
           return Response.json({ url: getAuthEmail('forgotPassword', email) });
         }

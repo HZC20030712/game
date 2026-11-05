@@ -8,7 +8,7 @@ import {
 } from '@/storage/constants';
 import { ConfigurationError, UploadError } from '@/storage/types';
 
-/** Call inside withUserMutation, and keep the lock until ownership is saved. */
+/** Best-effort quota check; concurrent uploads may briefly exceed the limit. */
 export async function assertUserStorageQuota(userId: string, fileSize: number) {
   const maxFiles =
     websiteConfig.storage?.maxFilesPerUser ?? DEFAULT_MAX_FILES_PER_USER;

@@ -24,7 +24,6 @@ import { Route as pagesAboutRouteImport } from './routes/(pages)/about'
 import { Route as pagesAiRouteImport } from './routes/(pages)/ai'
 import { Route as pagesChangelogRouteImport } from './routes/(pages)/changelog'
 import { Route as pagesContactRouteImport } from './routes/(pages)/contact'
-import { Route as pagesDeleteAccountRouteImport } from './routes/(pages)/delete-account'
 import { Route as pagesPricingRouteImport } from './routes/(pages)/pricing'
 import { Route as pagesRoadmapRouteImport } from './routes/(pages)/roadmap'
 import { Route as pagesWaitlistRouteImport } from './routes/(pages)/waitlist'
@@ -131,11 +130,6 @@ const pagesChangelogRoute = pagesChangelogRouteImport.update({
 const pagesContactRoute = pagesContactRouteImport.update({
   id: '/(pages)/contact',
   path: '/contact',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const pagesDeleteAccountRoute = pagesDeleteAccountRouteImport.update({
-  id: '/(pages)/delete-account',
-  path: '/delete-account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const pagesPricingRoute = pagesPricingRouteImport.update({
@@ -315,7 +309,6 @@ export interface FileRoutesByFullPath {
   '/ai': typeof pagesAiRoute
   '/changelog': typeof pagesChangelogRoute
   '/contact': typeof pagesContactRoute
-  '/delete-account': typeof pagesDeleteAccountRoute
   '/pricing': typeof pagesPricingRoute
   '/roadmap': typeof pagesRoadmapRoute
   '/waitlist': typeof pagesWaitlistRoute
@@ -362,7 +355,6 @@ export interface FileRoutesByTo {
   '/ai': typeof pagesAiRoute
   '/changelog': typeof pagesChangelogRoute
   '/contact': typeof pagesContactRoute
-  '/delete-account': typeof pagesDeleteAccountRoute
   '/pricing': typeof pagesPricingRoute
   '/roadmap': typeof pagesRoadmapRoute
   '/waitlist': typeof pagesWaitlistRoute
@@ -413,7 +405,6 @@ export interface FileRoutesById {
   '/(pages)/ai': typeof pagesAiRoute
   '/(pages)/changelog': typeof pagesChangelogRoute
   '/(pages)/contact': typeof pagesContactRoute
-  '/(pages)/delete-account': typeof pagesDeleteAccountRoute
   '/(pages)/pricing': typeof pagesPricingRoute
   '/(pages)/roadmap': typeof pagesRoadmapRoute
   '/(pages)/waitlist': typeof pagesWaitlistRoute
@@ -465,7 +456,6 @@ export interface FileRouteTypes {
     | '/ai'
     | '/changelog'
     | '/contact'
-    | '/delete-account'
     | '/pricing'
     | '/roadmap'
     | '/waitlist'
@@ -512,7 +502,6 @@ export interface FileRouteTypes {
     | '/ai'
     | '/changelog'
     | '/contact'
-    | '/delete-account'
     | '/pricing'
     | '/roadmap'
     | '/waitlist'
@@ -562,7 +551,6 @@ export interface FileRouteTypes {
     | '/(pages)/ai'
     | '/(pages)/changelog'
     | '/(pages)/contact'
-    | '/(pages)/delete-account'
     | '/(pages)/pricing'
     | '/(pages)/roadmap'
     | '/(pages)/waitlist'
@@ -613,7 +601,6 @@ export interface RootRouteChildren {
   pagesAiRoute: typeof pagesAiRoute
   pagesChangelogRoute: typeof pagesChangelogRoute
   pagesContactRoute: typeof pagesContactRoute
-  pagesDeleteAccountRoute: typeof pagesDeleteAccountRoute
   pagesPricingRoute: typeof pagesPricingRoute
   pagesRoadmapRoute: typeof pagesRoadmapRoute
   pagesWaitlistRoute: typeof pagesWaitlistRoute
@@ -737,13 +724,6 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof pagesContactRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/(pages)/delete-account': {
-      id: '/(pages)/delete-account'
-      path: '/delete-account'
-      fullPath: '/delete-account'
-      preLoaderRoute: typeof pagesDeleteAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/(pages)/pricing': {
@@ -1057,7 +1037,6 @@ const rootRouteChildren: RootRouteChildren = {
   pagesAiRoute: pagesAiRoute,
   pagesChangelogRoute: pagesChangelogRoute,
   pagesContactRoute: pagesContactRoute,
-  pagesDeleteAccountRoute: pagesDeleteAccountRoute,
   pagesPricingRoute: pagesPricingRoute,
   pagesRoadmapRoute: pagesRoadmapRoute,
   pagesWaitlistRoute: pagesWaitlistRoute,

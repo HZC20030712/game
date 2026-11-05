@@ -50,8 +50,7 @@ export async function sendEmail(
   if (import.meta.env.DEV && import.meta.env.MODE === 'e2e') {
     if (
       'template' in params &&
-      (params.template === 'deleteAccount' ||
-        params.template === 'forgotPassword') &&
+      params.template === 'forgotPassword' &&
       typeof params.context.url === 'string'
     ) {
       recordAuthEmail(params.template, params.to, params.context.url);

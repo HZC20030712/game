@@ -17,7 +17,7 @@ import {
   CheckoutEntity$inboundSchema,
   SubscriptionEntity$inboundSchema,
 } from 'creem/models/components';
-import { and, eq, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type {
   CheckoutResult,
   CreateCheckoutParams,
@@ -675,25 +675,11 @@ export class CreemProvider implements PaymentProvider {
     );
   }
 
-  /** Atomically ignore stale events while retaining retries for missing rows. */
+  /** Apply a subscription event while retaining retries for missing rows. */
   private async updateSubscriptionState(
     event: CreemSubscriptionEvent<string>,
     changes: Partial<typeof payment.$inferInsert>
   ): Promise<void> {
-    const timestamp = event.created_at;
-    if (!Number.isFinite(timestamp) || timestamp <= 0) {
-      throw new Error('Invalid Creem subscription event timestamp');
-    }
-    const eventAt = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
-    if (!Number.isFinite(eventAt.getTime())) {
-      throw new Error('Invalid Creem subscription event timestamp');
-    }
-    // For timestamp ties, suspending access or scheduling cancellation wins.
-    const restrictive =
-      changes.cancelAtPeriodEnd === true ||
-      ['canceled', 'past_due', 'unpaid', 'paused'].includes(
-        changes.status ?? ''
-      );
     const db = getDb();
     const result = await db
       .update(payment)
@@ -703,19 +689,14 @@ export class CreemProvider implements PaymentProvider {
         interval: this.mapBillingPeriodToInterval(
           event.object.product.billingPeriod
         ),
-        providerEventAt: eventAt,
       })
       .where(
         and(
           eq(payment.subscriptionId, event.object.id),
+          // A canceled Creem subscription cannot be reactivated under its ID.
           changes.status === 'canceled'
             ? undefined
-            : ne(payment.status, 'canceled'),
-          or(
-            isNull(payment.providerEventAt),
-            lt(payment.providerEventAt, eventAt),
-            restrictive ? eq(payment.providerEventAt, eventAt) : undefined
-          )
+            : ne(payment.status, 'canceled')
         )
       )
       .returning({ id: payment.id });
@@ -732,7 +713,7 @@ export class CreemProvider implements PaymentProvider {
       );
     }
     logOperationalEvent.info(
-      'Ignored stale or terminal Creem subscription event',
+      'Ignored event for a canceled Creem subscription',
       event.id
     );
   }

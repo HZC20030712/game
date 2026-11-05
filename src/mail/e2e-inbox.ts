@@ -1,6 +1,6 @@
 // Local-only inbox for auth journeys. Production requests never record or
 // read mail here; the fixture route also requires its existing E2E secret.
-type AuthEmailTemplate = 'deleteAccount' | 'forgotPassword';
+type AuthEmailTemplate = 'forgotPassword';
 const authEmails = new Map<string, { url: string; expiresAt: number }>();
 
 export function recordAuthEmail(

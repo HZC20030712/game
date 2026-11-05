@@ -47,7 +47,6 @@ export const websiteConfig: WebsiteConfig = {
     enable: true,
     enableGoogleLogin: true,
     enableCredentialLogin: true,
-    enableDeleteAccount: true,
   },
   blog: {
     enable: true,

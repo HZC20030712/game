@@ -1,5 +1,4 @@
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { createClient } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
@@ -343,7 +342,6 @@ describe('Creem provider boundary', () => {
       status,
       priceId: 'PROD_monthly',
       interval: 'month',
-      providerEventAt: new Date(SUBSCRIPTION_TIMESTAMP),
       updatedAt: expect.any(Date),
     });
     expect(where).toHaveBeenCalledOnce();
@@ -394,8 +392,8 @@ describe('Creem provider boundary', () => {
   });
 });
 
-describe('Creem event ordering with persisted state', () => {
-  test('ignores stale state, permits newer recovery, and keeps cancellation terminal', async () => {
+describe('Creem subscription state with persisted rows', () => {
+  test('applies lifecycle events and keeps cancellation terminal', async () => {
     process.env.CREEM_API_KEY = 'key_test';
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
     const client = createClient({ url: ':memory:' });
@@ -409,15 +407,6 @@ describe('Creem event ordering with persisted state', () => {
       INSERT INTO payment (id,subscription_id,status,paid) VALUES
         ('payment_creem','sub_creem_buyer','active',1);
       `);
-      await client.execute(
-        readFileSync(
-          new URL(
-            '../../../src/db/migrations/0007_payment_event_order.sql',
-            import.meta.url
-          ),
-          'utf8'
-        )
-      );
       const db = drizzle(client);
       dbMocks.update.mockImplementation(db.update.bind(db));
       dbMocks.select.mockImplementation(db.select.bind(db));
@@ -433,16 +422,11 @@ describe('Creem event ordering with persisted state', () => {
       };
       const row = async () =>
         (await client.execute('SELECT * FROM payment')).rows[0];
-      await send('subscription.unpaid', 2000);
-      await send('subscription.paid', 1000);
-      await send('subscription.paid', 2000);
+      await send('subscription.unpaid', 1000);
       expect((await row()).status).toBe('unpaid');
-      await send('subscription.paid', 3000);
+      await send('subscription.paid', 2000);
       expect((await row()).status).toBe('active');
-      await send('subscription.expired', 1000);
-      expect((await row()).status).toBe('active');
-      await send('subscription.scheduled_cancel', 4000);
-      await send('subscription.paid', 3000);
+      await send('subscription.scheduled_cancel', 3000);
       expect((await row()).cancel_at_period_end).toBe(1);
       await send('subscription.canceled', 5000);
       for (const type of [
@@ -455,9 +439,6 @@ describe('Creem event ordering with persisted state', () => {
         await send(type, 6000);
         expect((await row()).status).toBe('canceled');
       }
-      expect((await row()).provider_event_at).toBe(
-        Date.parse(SUBSCRIPTION_TIMESTAMP) + 5000
-      );
     } finally {
       client.close();
     }
@@ -466,7 +447,7 @@ describe('Creem event ordering with persisted state', () => {
   test.each([
     'subscription.update',
     'subscription.paid',
-  ])('%s persists changed product and billing interval without stale rollback', async (eventType) => {
+  ])('%s persists changed product and billing interval', async (eventType) => {
     process.env.CREEM_API_KEY = 'key_test';
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
     const client = createClient({ url: ':memory:' });
@@ -475,7 +456,7 @@ describe('Creem event ordering with persisted state', () => {
           id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
           price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
           trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
-          updated_at INTEGER, provider_event_at INTEGER
+          updated_at INTEGER
         );
         INSERT INTO payment (id,subscription_id,status,paid,price_id,interval) VALUES
           ('payment_creem','sub_creem_buyer','active',1,'PROD_monthly','month'),
@@ -504,11 +485,6 @@ describe('Creem event ordering with persisted state', () => {
           )
         ).rows[0];
       await send(2000, true);
-      expect(await row()).toMatchObject({
-        price_id: 'PROD_yearly',
-        interval: 'year',
-      });
-      await send(1000, false);
       expect(await row()).toMatchObject({
         price_id: 'PROD_yearly',
         interval: 'year',

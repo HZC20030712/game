@@ -1,6 +1,5 @@
-import { withUserMutation } from '@/auth/account-deletion';
 import { getDb } from '@/db';
-import { accountCheckout, payment } from '@/db/app.schema';
+import { payment } from '@/db/app.schema';
 import { user } from '@/db/auth.schema';
 import { getLocale } from '@/lib/locale';
 import { normalizePaymentReturnUrl } from '@/lib/payment-return-url';
@@ -12,7 +11,6 @@ import {
   createCheckout,
   createCustomerPortal,
   getPaymentProvider,
-  getPaymentProviderName,
 } from '@/payment';
 import type {
   PaymentStatus,
@@ -39,79 +37,66 @@ export const createCheckoutSession = createServerFn({ method: 'POST' })
   .middleware([authApiMiddleware])
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    return withUserMutation(userId, async () => {
-      const db = getDb();
-      const [userRow] = await db
-        .select({ email: user.email, name: user.name })
-        .from(user)
-        .where(eq(user.id, userId))
-        .limit(1);
-      if (!userRow?.email) throw new Error('User email not found');
-      const { planId, priceId, successUrl, cancelUrl, metadata, theme } = data;
-      const normalizedSuccessUrl = normalizePaymentReturnUrl(successUrl);
-      const normalizedCancelUrl = normalizePaymentReturnUrl(cancelUrl);
-      const locale = getLocale();
-      const plan = findPlanByPriceId(priceId);
-      if (!plan || plan.id !== planId) {
-        throw new Error('Price does not belong to the selected plan');
-      }
-      const price = plan.prices.find((item) => item.priceId === priceId);
-      if (plan.disabled || plan.isFree || !price || price.disabled) {
-        throw new Error('Price is not available for purchase');
-      }
-      const provider = getPaymentProvider();
-      const hostsPostCheckoutPage = provider.hostsPostCheckoutPage === true;
-      const checkoutId = crypto.randomUUID();
-      const paymentReference = hostsPostCheckoutPage ? checkoutId : undefined;
-      const billingUrl = getCanonicalUrl(Routes.SettingsBilling);
-      const cancel = normalizedCancelUrl ?? billingUrl;
+    const db = getDb();
+    const [userRow] = await db
+      .select({ email: user.email, name: user.name })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+    if (!userRow?.email) throw new Error('User email not found');
+    const { planId, priceId, successUrl, cancelUrl, metadata, theme } = data;
+    const normalizedSuccessUrl = normalizePaymentReturnUrl(successUrl);
+    const normalizedCancelUrl = normalizePaymentReturnUrl(cancelUrl);
+    const locale = getLocale();
+    const plan = findPlanByPriceId(priceId);
+    if (!plan || plan.id !== planId) {
+      throw new Error('Price does not belong to the selected plan');
+    }
+    const price = plan.prices.find((item) => item.priceId === priceId);
+    if (plan.disabled || plan.isFree || !price || price.disabled) {
+      throw new Error('Price is not available for purchase');
+    }
+    const provider = getPaymentProvider();
+    const hostsPostCheckoutPage = provider.hostsPostCheckoutPage === true;
+    const paymentReference = hostsPostCheckoutPage
+      ? crypto.randomUUID()
+      : undefined;
+    const billingUrl = getCanonicalUrl(Routes.SettingsBilling);
+    const cancel = normalizedCancelUrl ?? billingUrl;
 
-      // For Stripe: {CHECKOUT_SESSION_ID} is replaced by Stripe on redirect,
-      // then the Payment page polls by sessionId until the webhook writes the DB record.
-      // For providers that host their own post-checkout page (Creem, Waffo):
-      // neither replaces URL placeholders, so the server generates an
-      // order-scoped reference that is carried through provider metadata and
-      // the webhook-backed payment row.
-      const success = hostsPostCheckoutPage
-        ? (normalizedSuccessUrl ??
-          getCanonicalUrl(
-            `${Routes.Payment}?checkout_id=${paymentReference}&callback=${encodeURIComponent(Routes.SettingsBilling)}`
-          ))
-        : (normalizedSuccessUrl ??
-          getCanonicalUrl(
-            `${Routes.Payment}?session_id={CHECKOUT_SESSION_ID}&callback=${Routes.SettingsBilling}`
-          ));
-      const checkoutMetadata = {
-        ...metadata,
-        userId,
-        userName: userRow.name ?? '',
-        ...(paymentReference ? { paymentReference } : {}),
-      };
+    // For Stripe: {CHECKOUT_SESSION_ID} is replaced by Stripe on redirect,
+    // then the Payment page polls by sessionId until the webhook writes the DB record.
+    // For providers that host their own post-checkout page (Creem, Waffo):
+    // neither replaces URL placeholders, so the server generates an
+    // order-scoped reference that is carried through provider metadata and
+    // the webhook-backed payment row.
+    const success = hostsPostCheckoutPage
+      ? (normalizedSuccessUrl ??
+        getCanonicalUrl(
+          `${Routes.Payment}?checkout_id=${paymentReference}&callback=${encodeURIComponent(Routes.SettingsBilling)}`
+        ))
+      : (normalizedSuccessUrl ??
+        getCanonicalUrl(
+          `${Routes.Payment}?session_id={CHECKOUT_SESSION_ID}&callback=${Routes.SettingsBilling}`
+        ));
+    const checkoutMetadata = {
+      ...metadata,
+      userId,
+      userName: userRow.name ?? '',
+      ...(paymentReference ? { paymentReference } : {}),
+    };
 
-      // Persist before the external call: a timeout may still create a payable
-      // checkout. Leave unresolved intents for reconciliation, never time expiry.
-      await db.insert(accountCheckout).values({
-        id: checkoutId,
-        userId,
-        provider: getPaymentProviderName(),
-        createdAt: new Date(),
-      });
-      const result = await createCheckout({
-        planId,
-        priceId,
-        customerEmail: userRow.email,
-        successUrl: success,
-        cancelUrl: cancel,
-        metadata: checkoutMetadata,
-        locale,
-        theme,
-      });
-      await db
-        .update(accountCheckout)
-        .set({ providerSessionId: result.id })
-        .where(eq(accountCheckout.id, checkoutId));
-      return { url: result.url, id: result.id };
+    const result = await createCheckout({
+      planId,
+      priceId,
+      customerEmail: userRow.email,
+      successUrl: success,
+      cancelUrl: cancel,
+      metadata: checkoutMetadata,
+      locale,
+      theme,
     });
+    return { url: result.url, id: result.id };
   });
 
 const portalSchema = z.object({

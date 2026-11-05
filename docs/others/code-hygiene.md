@@ -34,7 +34,7 @@ in those files remain reportable unless separately justified. Existing exclusion
 for generated UI components and other template module APIs remain in `knip.json`.
 
 Helpers used only inside their defining module should normally remain private.
-For example, account-deletion internals, token-format detection, locale-file
+For example, token-format detection, locale-file
 lookup, the Waffo portal URL constant, and the runtime-diagnostic issue type do
 not need exports merely to work internally. Removing an unnecessary `export`
 keeps the implementation without enlarging the template's public API.

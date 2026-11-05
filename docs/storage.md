@@ -48,7 +48,7 @@ The storage module provides file upload, download, and delete using **Cloudflare
 src/storage/
 ├── index.ts           # getStorageProvider, uploadFile, deleteFile, downloadFile, getFileInfo, getFile, listUserFiles
 ├── constants.ts       # DEFAULT_MAX_FILE_SIZE, DEFAULT_ALLOWED_TYPES, DEFAULT_USER_FILES_FOLDER, DEFAULT_AVATARS_FOLDER
-├── quota.ts           # Shared per-user count/byte quota check under the mutation lock
+├── quota.ts           # Shared per-user count/byte quota check
 ├── utils.ts           # PUBLIC_FOLDERS, sanitizeFolder, isPublicFolder
 ├── types.ts           # StorageProvider, R2BucketInterface, UploadFileResult, errors
 └── provider/
@@ -102,9 +102,9 @@ continues to enforce the exact per-file limit before writing to R2.
 
 ## Shared user quotas
 
-The authenticated upload handler checks D1 file count and total bytes inside
-`withUserMutation`, keeping the lock until the R2 upload and ownership insert
-finish. Changing folders or public visibility does not bypass these limits.
+The authenticated upload handler checks D1 file count and total bytes before the
+R2 upload. The check is best-effort: concurrent uploads from the same user may
+briefly exceed a limit. Changing folders or public visibility does not bypass these limits.
 Each quota can independently use -1 to disable its limit. If both are -1, the
 usage query is skipped; ownership tracking and the per-file size limit still apply.
 A file that exactly fills the byte allowance is accepted; a file exceeding either
@@ -113,13 +113,13 @@ limit remains readable/deletable, but new uploads are blocked.
 
 Deletion releases quota only after R2 deletion succeeds and the ownership row is
 removed. Failed deletion retains usage. Replaced avatars remain owned and count
-toward the limit until removed from Files or through account deletion. Uploading
+toward the limit until removed from Files. Uploading
 an avatar invalidates the Files query so newly owned objects appear there.
 
 Historical public objects without owner rows are not counted automatically.
 Backfill only verified ownership; an editable avatar URL is not evidence. Custom
 features using low-level storage calls must also persist ownership and enforce
-quotas under the user mutation lock.
+quotas.
 
 ## Core API (server, `@/storage`)
 
@@ -137,7 +137,6 @@ All use `authApiMiddleware`.
 
 - **uploadUserFile** — accepts `FormData` (`file`, optional `folder`, `isPublic`, `description`).
   - All uploads are user-scoped and insert a `userFiles` ownership row. Public-folder uploads set `isPublic = true`; other uploads use the requested visibility.
-  - The entire operation holds the same user mutation lock as checkout creation and account deletion. A deletion marker blocks new uploads.
   - If the ownership insert fails, the handler attempts to remove the uploaded R2 object.
   - Storage errors are rethrown as `Error(message)`; other failures become a generic upload error.
   - Passes the parsed `File` directly to the provider, avoiding an extra full-file buffer allocation.
@@ -182,6 +181,5 @@ User upload metadata lives in the `user_files` table (`src/db/app.schema.ts`): `
 ## Notes
 
 - The R2 bucket is provided by the Worker binding only; no S3-style credentials or endpoint are used.
-- Self-service and admin account deletion first remove owned R2 objects using a durable cleanup manifest, then allow Better Auth to remove the user. Failed cleanup preserves the account and remaining work for retry. Direct SQL deletion bypasses these hooks and must not be used as a resource cleanup workflow. See [Account deletion](./others/account-deletion.md).
 - Historical public objects without ownership records need a verified inventory before removal. Deleted origin objects may still have cached public copies.
-- Low-level `@/storage` calls return metadata but do not persist ownership or acquire the account mutation lock. Application features should use the authenticated server functions or provide equivalent lifecycle handling.
+- Low-level `@/storage` calls return metadata but do not persist ownership or check quotas. Application features should use the authenticated server functions or provide equivalent lifecycle handling.

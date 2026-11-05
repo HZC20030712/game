@@ -5,7 +5,7 @@ import type { SendEmailResult, SendTemplateParams } from '@/mail/types';
 const MAX_SEND_ATTEMPTS = 3;
 
 type AuthEmailParams = SendTemplateParams & {
-  template: 'verifyEmail' | 'forgotPassword' | 'deleteAccount';
+  template: 'verifyEmail' | 'forgotPassword';
 };
 
 /** Try up to three times with the same link; never log recipients, links or provider errors. */
@@ -41,7 +41,7 @@ export async function sendAuthEmail(
   });
   // Reset responses must not reveal whether an account exists, even if the
   // library changes its background error handling in a future release.
-  if (params.template !== 'forgotPassword') {
+  if (params.template === 'verifyEmail') {
     throw new APIError('SERVICE_UNAVAILABLE', {
       code: 'AUTH_EMAIL_SEND_FAILED',
       message: 'Unable to send verification email. Please try again later.',

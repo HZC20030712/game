@@ -135,7 +135,7 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     await client.executeMultiple(`CREATE TABLE payment (
       id TEXT PRIMARY KEY, price_id TEXT NOT NULL, user_id TEXT NOT NULL,
       customer_id TEXT NOT NULL, subscription_id TEXT, session_id TEXT,
-      invoice_id TEXT UNIQUE, provider_event_at INTEGER, type TEXT NOT NULL,
+      invoice_id TEXT UNIQUE, type TEXT NOT NULL,
       scene TEXT, interval TEXT, status TEXT NOT NULL, paid INTEGER NOT NULL,
       period_start INTEGER, period_end INTEGER, cancel_at_period_end INTEGER,
       trial_start INTEGER, trial_end INTEGER, created_at INTEGER NOT NULL,

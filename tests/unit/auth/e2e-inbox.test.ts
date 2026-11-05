@@ -18,19 +18,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('isolates reset and deletion links by template and recipient', () => {
+it('isolates reset links by recipient', () => {
   recordAuthEmail('forgotPassword', email, 'https://example.test/reset');
-  recordAuthEmail('deleteAccount', email, 'https://example.test/delete');
   expect(getAuthEmail('forgotPassword', email)).toBe(
     'https://example.test/reset'
-  );
-  expect(getAuthEmail('deleteAccount', email)).toBe(
-    'https://example.test/delete'
   );
   expect(getAuthEmail('forgotPassword', 'e2e-other@example.test')).toBeNull();
   clearAuthEmails();
   expect(getAuthEmail('forgotPassword', email)).toBeNull();
-  expect(getAuthEmail('deleteAccount', email)).toBeNull();
 });
 
 it.each([

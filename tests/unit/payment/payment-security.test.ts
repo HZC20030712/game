@@ -1,5 +1,4 @@
 import { createClient } from '@libsql/client';
-import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/libsql';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -67,9 +66,6 @@ describe('payment security boundaries', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await client.executeMultiple(`
-      DROP TABLE IF EXISTS account_checkout;
-      DROP TABLE IF EXISTS account_deletion;
-      DROP TABLE IF EXISTS user_mutation_lock;
       DROP TABLE IF EXISTS payment;
       DROP TABLE IF EXISTS user;
       CREATE TABLE user (
@@ -103,17 +99,6 @@ describe('payment security boundaries', () => {
         ('user_a', 'User A', 'a@example.test', 'cus_a'),
         ('user_b', 'User B', 'b@example.test', 'cus_b');
     `);
-    await client.execute('ALTER TABLE user ADD COLUMN banned INTEGER');
-    await client.execute('ALTER TABLE user ADD COLUMN ban_expires INTEGER');
-    await client.executeMultiple(
-      readFileSync(
-        new URL(
-          '../../../src/db/migrations/0006_account_deletion.sql',
-          import.meta.url
-        ),
-        'utf8'
-      )
-    );
     mocks.findPlanByPriceId.mockReturnValue({
       id: 'pro',
       prices: [{ priceId: 'price_monthly' }],
@@ -151,8 +136,6 @@ describe('payment security boundaries', () => {
     ).rejects.toThrow('Price is not available for purchase');
     expect(mocks.createCheckout).not.toHaveBeenCalled();
     expect(mocks.getPaymentProvider).not.toHaveBeenCalled();
-    const intents = await client.execute('SELECT * FROM account_checkout');
-    expect(intents.rows).toHaveLength(0);
   });
 
   test.each([
@@ -368,58 +351,5 @@ describe('payment security boundaries', () => {
         data: { sessionId: 'new_checkout_reference' },
       })
     ).resolves.toEqual({ isPaid: false });
-  });
-
-  describe('checkout deletion interlock', () => {
-    beforeEach(async () => {
-      await client.execute('DELETE FROM account_checkout');
-      await client.execute('DELETE FROM account_deletion');
-      await client.execute('DELETE FROM user_mutation_lock');
-      mocks.findPlanByPriceId.mockReturnValue({
-        id: 'pro',
-        prices: [{ priceId: 'price_monthly' }],
-      });
-      mocks.getDb.mockReturnValue(db);
-      mocks.getPaymentProvider.mockReturnValue({});
-      mocks.createCheckout.mockReset();
-    });
-
-    test('persists an unresolved intent before an ambiguous provider failure', async () => {
-      mocks.createCheckout.mockImplementationOnce(async () => {
-        const intents = await client.execute('SELECT * FROM account_checkout');
-        expect(intents.rows).toHaveLength(1);
-        const locks = await client.execute('SELECT * FROM user_mutation_lock');
-        expect(locks.rows).toHaveLength(1);
-        throw new Error('provider timeout');
-      });
-      await expect(
-        checkout({
-          context: { userId: 'user_a' },
-          data: { planId: 'pro', priceId: 'price_monthly' },
-        })
-      ).rejects.toThrow('provider timeout');
-      const intents = await client.execute('SELECT * FROM account_checkout');
-      expect(intents.rows).toHaveLength(1);
-      expect(intents.rows[0].resolved_at).toBeNull();
-      expect(
-        (await client.execute('SELECT * FROM user_mutation_lock')).rows
-      ).toEqual([]);
-    });
-
-    test('blocks checkout after deletion preparation even with a trusted cached user context', async () => {
-      await client.execute(
-        "INSERT INTO account_deletion VALUES ('user_a', 'pending', '[]', '[]', 0, 0)"
-      );
-      await expect(
-        checkout({
-          context: { userId: 'user_a' },
-          data: { planId: 'pro', priceId: 'price_monthly' },
-        })
-      ).rejects.toMatchObject({ body: { code: 'ACCOUNT_UNAVAILABLE' } });
-      expect(mocks.createCheckout).not.toHaveBeenCalled();
-      expect(
-        (await client.execute('SELECT * FROM account_checkout')).rows
-      ).toEqual([]);
-    });
   });
 });

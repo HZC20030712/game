@@ -43,20 +43,6 @@
       "when": 1790393019000,
       "tag": "0005_repair_payment_indexes",
       "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1793802282687,
-      "tag": "0006_account_deletion",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "6",
-      "when": 1793846622583,
-      "tag": "0007_payment_event_order",
-      "breakpoints": true
     }
   ]
 }

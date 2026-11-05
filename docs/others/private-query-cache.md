@@ -12,7 +12,7 @@ requests. Mutation invalidation targets the owning user's keys; checkout return
 also invalidates that user's billing query.
 
 The Query provider cancels and removes private queries on successful sign-in,
-sign-up, sign-out, account deletion and impersonation changes. It removes private
+sign-up, sign-out and impersonation changes. It removes private
 mutation-cache entries too. It keeps public query entries. Cancellation precedes
 removal, so a delayed response cannot recreate a removed query.
 

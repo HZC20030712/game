@@ -5,13 +5,11 @@ import ContactMessage from './templates/contact-message';
 import ForgotPassword from './templates/forgot-password';
 import SubscribeNewsletter from './templates/subscribe-newsletter';
 import VerifyEmail from './templates/verify-email';
-import DeleteAccount from './templates/delete-account';
 import { logOperationalEvent } from '@/lib/observability';
 
 const EmailTemplates = {
   forgotPassword: ForgotPassword,
   verifyEmail: VerifyEmail,
-  deleteAccount: DeleteAccount,
   subscribeNewsletter: SubscribeNewsletter,
   contactMessage: ContactMessage,
 } as const;
@@ -20,7 +18,6 @@ const en = { locale: 'en' as const };
 const EmailSubjects: Record<EmailTemplate, string> = {
   forgotPassword: m.mail_forgot_password_subject(undefined, en),
   verifyEmail: m.mail_verify_email_subject(undefined, en),
-  deleteAccount: m.mail_delete_account_subject(undefined, en),
   subscribeNewsletter: m.mail_subscribe_newsletter_subject(undefined, en),
   contactMessage: m.mail_contact_message_subject(undefined, en),
 };

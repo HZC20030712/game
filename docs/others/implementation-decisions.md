@@ -59,7 +59,7 @@ The remaining audit recommendation proposed deleting replaced avatar objects and
 Maintainer decision, translated: **"Ignore this issue."**
 
 - Do not add avatar replacement cleanup or additional orphan reclamation as part of this audit.
-- Preserve the existing file ownership checks, upload quotas, and account-deletion resource cleanup.
+- Preserve the existing file ownership checks and upload quotas.
 - This decision accepts the remaining cleanup limitation; it does not exempt unauthorized file access or quota bypasses from repair.
 
 ## Accept anonymous newsletter subscriptions

@@ -1,9 +1,8 @@
 import { createClient, type Client } from '@libsql/client';
 import { readdirSync, readFileSync } from 'node:fs';
-import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { userFiles, userMutationLock } from '@/db/app.schema';
+import { userFiles } from '@/db/app.schema';
 import { user } from '@/db/auth.schema';
 import { schema } from '@/db/schema';
 
@@ -161,7 +160,6 @@ describe('shared public and private storage quotas', () => {
     await seed(1, false);
     await expect(send(1, folder)).rejects.toThrow('File count limit reached');
     expect(mocks.uploadFile).not.toHaveBeenCalled();
-    expect(await db.select().from(userMutationLock)).toEqual([]);
   });
 
   it.each([
@@ -203,39 +201,6 @@ describe('shared public and private storage quotas', () => {
     await remove({ context: { userId: 'owner' }, data: { id } });
     await send(10, 'avatars');
     expect(await db.select().from(userFiles)).toHaveLength(1);
-  });
-
-  it('holds the mutation lock across quota checking and ownership persistence', async () => {
-    mocks.storage.maxFilesPerUser = 1;
-    let release!: () => void;
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const normalUpload = mocks.uploadFile.getMockImplementation()!;
-    mocks.uploadFile.mockImplementationOnce(async (...args: unknown[]) => {
-      entered();
-      await pending;
-      return normalUpload(...args);
-    });
-    const first = send(1, 'avatars');
-    await started;
-    try {
-      await expect(send(1)).rejects.toMatchObject({
-        body: { code: 'ACCOUNT_OPERATION_IN_PROGRESS' },
-      });
-    } finally {
-      release();
-      await first;
-    }
-    await expect(send(1)).rejects.toThrow('File count limit reached');
-    expect(mocks.uploadFile).toHaveBeenCalledOnce();
-    expect(
-      await db.select().from(userFiles).where(eq(userFiles.userId, 'owner'))
-    ).toHaveLength(1);
   });
 
   it('blocks uploads when the file allowance is zero', async () => {

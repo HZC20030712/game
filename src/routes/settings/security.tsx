@@ -1,6 +1,5 @@
 import { m } from '@/locale/paraglide/messages';
 import { DashboardLayout } from '@/components/layout/dashboard-layout';
-import { DeleteAccountCard } from '@/components/settings/security/delete-account-card';
 import { PasswordCardWrapper } from '@/components/settings/security/password-card-wrapper';
 import { websiteConfig } from '@/config/website';
 import { createFileRoute } from '@tanstack/react-router';
@@ -16,7 +15,6 @@ function SecurityPage() {
   ];
   const credentialLoginEnabled =
     websiteConfig.auth?.enableCredentialLogin ?? false;
-  const deleteAccountEnabled = websiteConfig.auth?.enableDeleteAccount ?? false;
   return (
     <DashboardLayout
       breadcrumbs={breadcrumbs}
@@ -27,11 +25,6 @@ function SecurityPage() {
         {credentialLoginEnabled && (
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <PasswordCardWrapper />
-          </div>
-        )}
-        {deleteAccountEnabled && (
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-            <DeleteAccountCard />
           </div>
         )}
       </div>

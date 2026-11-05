@@ -2,7 +2,7 @@ import { DEFAULT_AVATARS_FOLDER } from './constants';
 
 /**
  * Public folders stay publicly readable. New uploads retain userId scoping
- * and a userFiles ownership record so account deletion can clean them up.
+ * and a userFiles ownership record so they count toward storage quotas.
  * Historical untracked objects stay readable; folder membership or an image
  * URL never proves ownership for deletion.
  */

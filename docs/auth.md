@@ -38,7 +38,7 @@ src/auth/
 - **session**:
   - `cookieCache`: enabled, `maxAge` 1 hour.
   - `expiresIn`: 7 days; `updateAge`: 1 day.
-  - `freshAge: 0` — session-age checks remain disabled; self-service deletion separately requires a one-time email token, even for a fresh session.
+  - `freshAge: 0` — session-age (freshness) checks are disabled.
 - **emailAndPassword**:
   - Enabled when `websiteConfig.auth.enableCredentialLogin` is true.
   - `requireEmailVerification: true`.
@@ -55,14 +55,7 @@ src/auth/
 - **account**: Account linking enabled when Google login is enabled; trusted provider `google`.
 - **user**:
   - `additionalFields.customerId` (`string`, optional, `input: false`). Payment providers own this mapping; sign-up and `updateUser` cannot set it.
-  - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount`.
-  - `sendDeleteAccountVerification`: sends a `deleteAccount` email to the authenticated account's email. Tokens expire after 15 minutes. The link opens `/delete-account`, which requires the same signed-in account and an explicit POST confirmation.
-  - Requesting an email does not delete the account or invalidate its private caches. Mail failures return 503; a GET to `/api/auth/delete-user/callback` returns 405. Successful token deletion explicitly clears session cookies on the outer POST response.
-  - Password and Google-only accounts use the same email flow. A failed final deletion requires a new token; see [Account deletion](./others/account-deletion.md).
-  - Deletion checks subscriptions and pending checkouts, then checkpoints owned
-    R2 cleanup before removing credentials. See [Account deletion](others/account-deletion.md)
-    for retry, admin removal, reconciliation and retention procedures.
-- **databaseHooks**: account/user deletion hooks protect resource cleanup for admin removal too. `user.create.after` attempts newsletter auto-subscription only when the new user's email is already verified (for example, Google signup). Email/password signups wait for `afterEmailVerification`. Both paths share `subscribeVerifiedUser`, respect `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp`, and log failures without throwing. Login and ordinary profile updates do not trigger auto-subscription.
+- **databaseHooks**: `user.create.after` attempts newsletter auto-subscription only when the new user's email is already verified (for example, Google signup). Email/password signups wait for `afterEmailVerification`. Both paths share `subscribeVerifiedUser`, respect `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp`, and log failures without throwing. Login and ordinary profile updates do not trigger auto-subscription.
 - **plugins** (order matters):
   1. `bearer()` — `Authorization: Bearer <token>` auth for the browser extension; the token is returned in the `set-auth-token` header.
   2. `admin()` — user management, ban/unban, roles; `bannedUserMessage` and optional `defaultBanExpiresIn`.
@@ -134,7 +127,7 @@ File routes with server handlers (e.g. `routes/api/storage/file.ts`) call `auth.
 
 ## Configuration and environment
 
-- **websiteConfig.auth** (`src/config/website.ts`): `enable`, `enableGoogleLogin`, `enableCredentialLogin`, `enableDeleteAccount`.
+- **websiteConfig.auth** (`src/config/website.ts`): `enable`, `enableGoogleLogin`, `enableCredentialLogin`.
 - **D1**: Configure `d1_databases` in `wrangler.jsonc` with binding name **`DB`**; `getDb()` uses `env.DB`.
 - **Mail**: Verification and password reset depend on the Mail module (see [Mail](./mail.md)).
 - **Google OAuth**: Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in server env. Full list: [Env](./env.md).

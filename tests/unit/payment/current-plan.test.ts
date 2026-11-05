@@ -24,7 +24,6 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }));
 vi.mock('@/middlewares/auth-middleware', () => ({ authApiMiddleware: {} }));
-vi.mock('@/auth/account-deletion', () => ({ withUserMutation: vi.fn() }));
 vi.mock('@/db', () => ({ getDb: mocks.getDb }));
 vi.mock('@/payment', () => ({}));
 vi.mock('@/lib/locale', () => ({ getLocale: () => 'en' }));
@@ -109,7 +108,6 @@ describe('billing subscriptions and paid entitlements', () => {
       CREATE TABLE payment (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, customer_id TEXT NOT NULL,
         price_id TEXT NOT NULL, subscription_id TEXT, session_id TEXT, invoice_id TEXT,
-        provider_event_at INTEGER,
         type TEXT NOT NULL, scene TEXT, status TEXT NOT NULL, paid INTEGER NOT NULL,
         interval TEXT, period_start INTEGER, period_end INTEGER, cancel_at_period_end INTEGER,
         trial_start INTEGER, trial_end INTEGER, created_at INTEGER NOT NULL,

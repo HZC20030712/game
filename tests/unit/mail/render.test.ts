@@ -24,13 +24,6 @@ const templates = [
     action: true,
   },
   {
-    template: 'deleteAccount',
-    subject: 'Confirm account deletion',
-    body: 'You requested to permanently delete your account.',
-    context: { name, url: actionUrl },
-    action: true,
-  },
-  {
     template: 'subscribeNewsletter',
     subject: 'Thanks for subscribing',
     body: 'Thank you for subscribing to the newsletter.',
