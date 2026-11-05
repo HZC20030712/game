@@ -28,6 +28,7 @@ import type {
 } from '../types';
 import { PaymentScenes, PaymentTypes, PlanIntervals } from '../types';
 import { logOperationalEvent } from '@/lib/observability';
+import { WAFFO_SUBSCRIPTION_QUERY } from '@/payment/waffo-subscription';
 
 const WAFFO_CUSTOMER_PORTAL_URL =
   'https://pancake.waffo.ai/consumer/portal/login';
@@ -55,7 +56,11 @@ const subscriptionSnapshotSchema = z.object({
   currentPeriodStart: z.string().nullable(),
   currentPeriodEnd: z.string().nullable(),
   subscriptionProduct: z.object({ id: z.string().min(1) }),
-  payments: z.array(z.object({ refundStatus: z.string().nullable() })),
+  payments: z.array(
+    z.object({
+      refundStatus: z.enum(['none', 'pending', 'failed', 'refunded']),
+    })
+  ),
 });
 
 /**
@@ -376,13 +381,7 @@ export class WaffoProvider implements PaymentProvider {
     const response = await this.client.graphql.query<{
       subscriptionOrder: unknown;
     }>({
-      query: `query ($id: ID!) {
-        subscriptionOrder(id: $id) {
-          id status billingPeriod currentPeriodStart currentPeriodEnd
-          subscriptionProduct { id }
-          payments { refundStatus }
-        }
-      }`,
+      query: WAFFO_SUBSCRIPTION_QUERY,
       variables: { id: orderId },
     });
     if (response.errors?.length) {
@@ -416,7 +415,7 @@ export class WaffoProvider implements PaymentProvider {
       cancelAtPeriodEnd: current.status === 'canceling',
       revoked:
         status === 'canceled' ||
-        current.payments.some((item) => item.refundStatus === 'succeeded'),
+        current.payments.some((item) => item.refundStatus === 'refunded'),
     };
   }
 

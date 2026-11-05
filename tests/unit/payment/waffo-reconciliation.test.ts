@@ -240,7 +240,7 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
       snapshot({
         billingPeriod: 'yearly',
         subscriptionProduct: { id: 'PROD_yearly' },
-        payments: [{ refundStatus: 'succeeded' }],
+        payments: [{ refundStatus: 'refunded' }],
       })
     );
     await dispatch('subscription.activated');
@@ -305,6 +305,17 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
       updated_at: 1,
     });
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    'none',
+    'pending',
+    'failed',
+    'refunded',
+  ])('maps GraphQL payment refund status %s without confusing webhook fields', async (refundStatus) => {
+    mocks.query.mockResolvedValue(snapshot({ payments: [{ refundStatus }] }));
+    await dispatch('subscription.renewed');
+    expect((await row()).paid).toBe(refundStatus === 'refunded' ? 0 : 1);
   });
 
   test('transport failure retries without mutating state', async () => {

@@ -262,8 +262,11 @@ Lifecycle events trigger `subscriptionOrder(id: ...)` queries through
 from that response. GraphQL errors (including errors alongside partial data),
 missing orders, unknown states, unsupported intervals, and invalid periods cause
 a retryable failure. The implementation uses fields documented by the installed
-SDK; its integration tests mock the remote service rather than claiming live
-sandbox schema verification.
+SDK and checked by the live sandbox contract test in `pnpm e2e:waffo`.
+The live schema requires `String!` for the order ID (the SDK guide shows `ID!`).
+Its payment `refundStatus` enum uses `refunded` for a successful refund;
+`refund.succeeded` webhook data instead uses `succeeded`. Keep these contracts
+separate. The SQLite concurrency tests still mock remote responses.
 
 Each update reads the local row before querying Waffo, then updates only if its
 `updatedAt` revision still matches. Revisions advance by at least 1 ms. A conflict

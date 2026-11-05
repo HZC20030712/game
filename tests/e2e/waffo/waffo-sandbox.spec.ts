@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { WaffoPancake } from '@waffo/pancake-ts';
+import { WAFFO_SUBSCRIPTION_QUERY } from '../../../src/payment/waffo-subscription';
 import {
   cleanupE2EUsers,
   loginByForm,
@@ -234,4 +236,28 @@ test.describe('Waffo sandbox payment', () => {
     expect(settled!.subscription?.status).toBe('active');
     expect(settled!.subscription?.cancelAtPeriodEnd).toBe(false);
   });
+});
+
+test('live GraphQL subscription contract matches the webhook query', async () => {
+  const client = new WaffoPancake({
+    merchantId: process.env.WAFFO_MERCHANT_ID!,
+    privateKey: process.env.WAFFO_PRIVATE_KEY!,
+  });
+  const result = await client.graphql.query({
+    query: WAFFO_SUBSCRIPTION_QUERY,
+    variables: {
+      id: `ORD_${crypto.randomUUID().replaceAll('-', '').slice(0, 22)}`,
+    },
+  });
+  expect(result.errors ?? []).toEqual([]);
+  expect(result.data).toEqual({ subscriptionOrder: null });
+  const schema = await client.graphql.query<{
+    __type: { enumValues: Array<{ name: string }> };
+  }>({
+    query: '{ __type(name: "PaymentRefundStatus") { enumValues { name } } }',
+  });
+  expect(schema.errors ?? []).toEqual([]);
+  expect(
+    schema.data?.__type.enumValues.map((value) => value.name).sort()
+  ).toEqual(['failed', 'none', 'pending', 'refunded']);
 });

@@ -597,3 +597,12 @@ API keys. The original key must fail verification through the installed
 cleanup fails before deletion, the account and key remain usable until a
 successful retry. The real Better Auth + SQLite integration cases live in
 `tests/unit/auth/account-deletion.test.ts` and run with `pnpm test`.
+
+### Waffo live query contract
+
+The sandbox suite executes the same GraphQL subscription query as the webhook
+handler against a valid nonexistent order ID, and checks the live payment-refund
+enum. This read-only case does not require a webhook tunnel. It protects the
+`String!` order argument and `refunded` status contract that differ from SDK
+examples and webhook payloads. Local signed-event tests cover all four query
+refund states (`none`, `pending`, `failed`, `refunded`).
