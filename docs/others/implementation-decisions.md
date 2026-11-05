@@ -49,3 +49,26 @@ The maintainer has confirmed that bundle analysis and route size budgets are che
 - Normal `pnpm build`, `pnpm check`, and deployment workflows must not run bundle budget checks.
 - Keep separate analysis and budget commands for the maintainer to run explicitly.
 - This restriction applies only to bundle size budgets. It does not prevent production builds from validating required product/price configuration for the enabled payment provider.
+
+## Defer additional avatar lifecycle cleanup
+
+Confirmed on: 2026-11-05.
+
+The remaining audit recommendation proposed deleting replaced avatar objects and adding further orphan-file reclamation.
+
+Maintainer decision, translated: **"Ignore this issue."**
+
+- Do not add avatar replacement cleanup or additional orphan reclamation as part of this audit.
+- Preserve the existing file ownership checks, upload quotas, and account-deletion resource cleanup.
+- This decision accepts the remaining cleanup limitation; it does not exempt unauthorized file access or quota bypasses from repair.
+
+## Accept anonymous newsletter subscriptions
+
+Confirmed on: 2026-11-05.
+
+Maintainer decision, translated: **"Ignore this issue; this is intentional. Anonymous subscriptions are accepted."**
+
+- Keep the public newsletter subscription flow available without authentication.
+- Do not add authentication, double opt-in, rate limiting, or changes to the re-subscription policy as part of this audit recommendation.
+- Preserve the verified-email gate for automatic subscriptions after signup. That authenticated signup flow is separate from the public newsletter form.
+- Revisit subscription restrictions only if product requirements change; anonymous access alone is not a defect to fix.
