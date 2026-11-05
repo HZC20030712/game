@@ -360,7 +360,27 @@ test.describe('Waffo sandbox payment', () => {
     await expect
       .poll(
         async () => {
-          const current = (await readOrder()).payments.find(
+          const latest = await readOrder().catch((error: unknown) => {
+            // Only retry this observed transport failure on the read path.
+            // Schema/API errors still fail immediately; the outer poll keeps
+            // the original deadline and never submits another refund.
+            if (
+              error instanceof TypeError &&
+              error.message === 'fetch failed' &&
+              error.cause instanceof Error &&
+              'code' in error.cause &&
+              error.cause.code === 'UND_ERR_CONNECT_TIMEOUT'
+            ) {
+              test.info().annotations.push({
+                type: 'refund-query-retry',
+                description: 'Read-only query hit UND_ERR_CONNECT_TIMEOUT',
+              });
+              return null;
+            }
+            throw error;
+          });
+          if (!latest) return { status: 'query_timeout', full: false };
+          const current = latest.payments.find(
             (item) => item.id === payment.id
           );
           return {
