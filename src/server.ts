@@ -1,3 +1,4 @@
+import { withResponseSecurityHeaders } from '@/lib/response-headers';
 // DO NOT DELETE THIS FILE!!!
 // This file is a good smoke test to make sure the custom server entry is working
 import { logOperationalEvent } from '@/lib/observability';
@@ -54,7 +55,9 @@ export default {
       isTrustedExtensionOrigin(origin, trustedExtensionOrigins) &&
       request.method === 'OPTIONS'
     ) {
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      return withResponseSecurityHeaders(
+        new Response(null, { status: 204, headers: corsHeaders(origin) })
+      );
     }
 
     if (request.method === 'GET' || request.method === 'HEAD') {
@@ -62,7 +65,7 @@ export default {
       const target = getUnavailableContentRedirect(url.pathname);
       if (target) {
         url.pathname = target;
-        return Response.redirect(url, 308);
+        return withResponseSecurityHeaders(Response.redirect(url, 308));
       }
     }
 
@@ -95,13 +98,15 @@ export default {
       for (const [key, value] of Object.entries(corsHeaders(origin))) {
         headers.set(key, value);
       }
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
+      return withResponseSecurityHeaders(
+        new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
+      );
     }
 
-    return response;
+    return withResponseSecurityHeaders(response);
   },
 };

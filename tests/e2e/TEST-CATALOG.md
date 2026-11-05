@@ -549,3 +549,9 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
   not invalidate the list or show a success notification.
 - Retrying a successful operation persists the new ban state and refreshes the
   list; success feedback occurs only after a successful auth response.
+
+## Response security headers
+
+- Verify HTML and API responses provide `nosniff`, `strict-origin-when-cross-origin`, and same-origin framing protection while preserving their status and body.
+- Verify redirects also carry the default security headers.
+- Preserve extension CORS headers and preflight behavior when adding the defaults.
