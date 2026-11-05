@@ -1,12 +1,26 @@
 import * as z from 'zod';
 import type { PaymentConfig } from '@/types';
+import type { getMessageList } from '@/lib/locale';
+import type { m } from '@/locale/paraglide/messages';
 
 export const paymentProviderSchema = z
   .enum(['stripe', 'creem', 'waffo', ''])
   .default('');
 
-/** Shared by the website and build validation; keep plan/price flags here. */
-export function createPaymentConfig(env: Record<string, string | undefined>) {
+type PaymentLocale = {
+  m: typeof m;
+  getMessageList: typeof getMessageList;
+};
+
+/**
+ * Complete payment configuration, shared by the website and build validation.
+ * The website supplies locale helpers; build validation needs no generated
+ * messages. Getters resolve display text in the current request's locale.
+ */
+export function createPaymentConfig(
+  env: Record<string, string | undefined>,
+  locale?: PaymentLocale
+) {
   const provider = paymentProviderSchema.parse(env.VITE_PAYMENT_PROVIDER);
   const providerPriceIds = {
     stripe: {
@@ -34,12 +48,46 @@ export function createPaymentConfig(env: Record<string, string | undefined>) {
       plans: {
         free: {
           id: 'free',
+          get name() {
+            return locale?.m.pricing_plans_free_name();
+          },
+          get description() {
+            return locale?.m.pricing_plans_free_description();
+          },
+          get features() {
+            return (
+              locale?.getMessageList(locale.m.pricing_plans_free_features()) ??
+              []
+            );
+          },
+          get limits() {
+            return (
+              locale?.getMessageList(locale.m.pricing_plans_free_limits()) ?? []
+            );
+          },
           prices: [],
           isFree: true,
           isLifetime: false,
         },
         pro: {
           id: 'pro',
+          get name() {
+            return locale?.m.pricing_plans_pro_name();
+          },
+          get description() {
+            return locale?.m.pricing_plans_pro_description();
+          },
+          get features() {
+            return (
+              locale?.getMessageList(locale.m.pricing_plans_pro_features()) ??
+              []
+            );
+          },
+          get limits() {
+            return (
+              locale?.getMessageList(locale.m.pricing_plans_pro_limits()) ?? []
+            );
+          },
           prices: [
             {
               type: 'subscription',
@@ -62,6 +110,26 @@ export function createPaymentConfig(env: Record<string, string | undefined>) {
         },
         lifetime: {
           id: 'lifetime',
+          get name() {
+            return locale?.m.pricing_plans_lifetime_name();
+          },
+          get description() {
+            return locale?.m.pricing_plans_lifetime_description();
+          },
+          get features() {
+            return (
+              locale?.getMessageList(
+                locale.m.pricing_plans_lifetime_features()
+              ) ?? []
+            );
+          },
+          get limits() {
+            return (
+              locale?.getMessageList(
+                locale.m.pricing_plans_lifetime_limits()
+              ) ?? []
+            );
+          },
           prices: [
             {
               type: 'one_time',

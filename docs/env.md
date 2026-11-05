@@ -53,10 +53,12 @@ Do **not** put `VITE_*` in Wrangler `vars` or `wrangler secret`—they are build
 ### Payment configuration checks
 
 `pnpm build` validates the payment configuration before bundling, including in
-GitHub Actions. `src/config/payment.ts` defines the shared provider IDs, plans,
-and prices; `src/config/website.ts` adds their translated display text. Keep
-plan and price `disabled` flags in the shared payment config so the website and
-build validation use the same availability rules.
+GitHub Actions. `src/config/payment.ts` contains the complete payment configuration:
+provider IDs, plans, prices, availability flags, and translated display getters.
+`src/config/website.ts` only initializes it with the client environment and locale
+helpers. Build validation uses the same factory without locale helpers, so it
+can run before translation modules are generated. Edit plan and price settings
+in `payment.ts` so the website and build validation use the same rules.
 
 Only the provider selected by `VITE_PAYMENT_PROVIDER` needs IDs. Every enabled
 price in an enabled, non-free plan must have a non-empty, non-whitespace ID.

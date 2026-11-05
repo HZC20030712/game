@@ -11,8 +11,6 @@ import {
   DEFAULT_USER_FILES_FOLDER,
 } from '@/storage/constants';
 
-const paymentConfig = createPaymentConfig(clientEnv);
-
 /**
  * Website config
  */
@@ -83,56 +81,5 @@ export const websiteConfig: WebsiteConfig = {
     allowedTypes: DEFAULT_ALLOWED_TYPES,
     userFilesFolder: DEFAULT_USER_FILES_FOLDER,
   },
-  payment: {
-    ...paymentConfig,
-    price: {
-      plans: {
-        free: {
-          ...paymentConfig.price.plans.free,
-          get name() {
-            return m.pricing_plans_free_name();
-          },
-          get description() {
-            return m.pricing_plans_free_description();
-          },
-          get features() {
-            return [...getMessageList(m.pricing_plans_free_features())];
-          },
-          get limits() {
-            return [...getMessageList(m.pricing_plans_free_limits())];
-          },
-        },
-        pro: {
-          ...paymentConfig.price.plans.pro,
-          get name() {
-            return m.pricing_plans_pro_name();
-          },
-          get description() {
-            return m.pricing_plans_pro_description();
-          },
-          get features() {
-            return [...getMessageList(m.pricing_plans_pro_features())];
-          },
-          get limits() {
-            return [...getMessageList(m.pricing_plans_pro_limits())];
-          },
-        },
-        lifetime: {
-          ...paymentConfig.price.plans.lifetime,
-          get name() {
-            return m.pricing_plans_lifetime_name();
-          },
-          get description() {
-            return m.pricing_plans_lifetime_description();
-          },
-          get features() {
-            return [...getMessageList(m.pricing_plans_lifetime_features())];
-          },
-          get limits() {
-            return [...getMessageList(m.pricing_plans_lifetime_limits())];
-          },
-        },
-      },
-    },
-  },
+  payment: createPaymentConfig(clientEnv, { m, getMessageList }),
 };

@@ -51,7 +51,8 @@ The checkout is always hosted by the payment provider, so language and theme fol
 | `src/payment/provider/waffo.ts` | Waffo Pancake provider implementation |
 | `src/api/payment.ts` | Server functions (provider-agnostic) |
 | `src/lib/price-plan.ts` | Plan/price helpers from config |
-| `src/config/website.ts` | `price.plans` and env-based price/product IDs |
+| `src/config/payment.ts` | Complete provider and plan configuration, including prices and translated display getters |
+| `src/config/website.ts` | Initializes the payment configuration with client environment and locale helpers |
 
 ---
 
@@ -214,7 +215,7 @@ Keep `WAFFO_PRIVATE_KEY` server-only. For a PEM value in a Worker secret or loca
 - **Subscription periods**: `subscription.activated` stores the first period. `subscription.renewed` advances the current period, and `subscription.recovered` restores an active subscription after a successful retry. The shared payment row intentionally stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
 - **Plan changes**: `subscription.plan_changed` reads the new price from product metadata before falling back to the order metadata, which can still contain the original checkout price.
 - **Refund policy**: Any successful `refund.succeeded` event revokes access (`paid = false`). This is stricter than Stripe, which only revokes on a full refund; Creem refunds are not handled at all. The Waffo payload has no partial-vs-full marker, so partial refunds intended to preserve access must be handled manually.
-- **Trials**: No plan in `src/config/website.ts` sets `trialPeriodDays`, so the provider leaves `withTrial` unset and Waffo uses each product's own trial setting.
+- **Trials**: No plan in `src/config/payment.ts` sets `trialPeriodDays`, so the provider leaves `withTrial` unset and Waffo uses each product's own trial setting.
 
 ### Waffo webhook responses
 
