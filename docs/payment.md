@@ -249,7 +249,7 @@ Keep `WAFFO_PRIVATE_KEY` server-only. For a PEM value in a Worker secret or loca
 
 - **No `user.customerId`**: Waffo has no per-merchant customer entity, so unlike Stripe and Creem, this provider never writes `user.customerId`. The `payment.customerId` column stores the buyer identity for auditability: `merchantProvidedBuyerIdentity` from the webhook, falling back to the userId. At checkout the buyer identity is the userId (or the customer email if no userId is present). Any admin feature that assumes `user.customerId` is populated will silently no-op under Waffo.
 - **Shared consumer portal**: `createCustomerPortal()` always returns the same `https://pancake.waffo.ai/consumer/portal/login` URL — no per-customer session is created. The provider declares `requiresCustomerId = false` so `src/api/payment.ts` skips the customerId guard for Waffo.
-- **`sessionId` semantics**: Waffo does not return its `CHK_*` checkout session ID in webhook payloads. The server-generated `paymentReference` is therefore sent as `orderMerchantExternalId`, inherited by webhook events, and stored in `payment.sessionId`. Post-checkout redirects use `/settings/payment?checkout_id=<reference>` and poll that exact row.
+- **`sessionId` semantics**: Waffo does not return its checkout session ID in webhook payloads. The server-generated `paymentReference` is therefore sent as `orderMerchantExternalId`, inherited by webhook events, and stored in `payment.sessionId`. Post-checkout redirects use `/settings/payment?checkout_id=<reference>` and poll that exact row.
 - **Subscription periods**: Activation and lifecycle updates query the current subscription order through the SDK's GraphQL API. The shared payment row stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
 - **Plan changes**: The queried `subscriptionProduct.id` and `billingPeriod` determine the current price and interval. Neither checkout metadata nor a delayed event's product metadata can roll the plan back.
 - **Refund policy**: Any successful `refund.succeeded` event revokes access (`paid = false`). This is stricter than Stripe, which only revokes on a full refund; Creem refunds are not handled at all. The Waffo payload has no partial-vs-full marker, so partial refunds intended to preserve access must be handled manually.
@@ -266,7 +266,10 @@ SDK and checked by the live sandbox contract test in `pnpm e2e:waffo`.
 The live schema requires `String!` for the order ID (the SDK guide shows `ID!`).
 Its payment `refundStatus` enum uses `refunded` for a successful refund;
 `refund.succeeded` webhook data instead uses `succeeded`. Keep these contracts
-separate. The SQLite concurrency tests still mock remote responses.
+separate. The live subscription enum also includes `trialing`, which is
+preserved locally rather than rejected or rewritten to `active`. A `pending`
+order is not yet an effective subscription and still causes a retryable failure.
+The SQLite concurrency tests still mock remote responses.
 
 Each update reads the local row before querying Waffo, then updates only if its
 `updatedAt` revision still matches. Revisions advance by at least 1 ms. A conflict

@@ -10,6 +10,23 @@ import {
   waitForSubscription,
 } from '../fixtures/auth';
 
+const client = new WaffoPancake({
+  merchantId: process.env.WAFFO_MERCHANT_ID!,
+  privateKey: process.env.WAFFO_PRIVATE_KEY!,
+});
+
+async function currentSubscriptionStatus(orderId: string | null | undefined) {
+  if (!orderId) throw new Error('Missing paid Waffo subscription');
+  const result = await client.graphql.query<{
+    subscriptionOrder: { id: string; status: string } | null;
+  }>({ query: WAFFO_SUBSCRIPTION_QUERY, variables: { id: orderId } });
+  expect(result.errors ?? []).toEqual([]);
+  expect(result.data?.subscriptionOrder?.id).toBe(orderId);
+  const status = result.data?.subscriptionOrder?.status;
+  expect(['active', 'trialing']).toContain(status);
+  return status;
+}
+
 test.describe('Waffo sandbox payment', () => {
   let currentUserEmail: string | null = null;
 
@@ -53,18 +70,20 @@ test.describe('Waffo sandbox payment', () => {
       await cardMethod.click();
     }
     await expect(cardNumber).toBeVisible({ timeout: 30_000 });
-    await cardNumber.click();
-    await cardNumber.pressSequentially('2226900000000110', { delay: 50 });
-    const expiry = page.locator('input[autocomplete="cc-exp"]');
-    await expiry.click();
-    await expiry.pressSequentially('1229', { delay: 50 });
-    await expect(expiry).toHaveValue('12/29');
-    const cvv = page.locator('input[autocomplete="cc-csc"]');
-    await cvv.click();
-    await cvv.pressSequentially('123', { delay: 50 });
-    const cardholder = page.locator('input[autocomplete="cc-name"]');
-    await cardholder.click();
-    await cardholder.pressSequentially('TEST USER', { delay: 30 });
+    // The hosted form can replace inputs after its asynchronous field events.
+    // Let each blur request settle before filling the next field.
+    for (const [autocomplete, value] of [
+      ['cc-number', '2226 9000 0000 0110'],
+      ['cc-exp', '12/29'],
+      ['cc-csc', '123'],
+      ['cc-name', 'TEST USER'],
+    ]) {
+      const field = page.locator(`input[autocomplete="${autocomplete}"]`);
+      await field.fill(value);
+      await field.press('Tab');
+      await page.waitForLoadState('networkidle');
+      await expect(field).toHaveValue(value, { timeout: 10_000 });
+    }
     const terms = page.getByRole('checkbox', {
       name: /By clicking Pay/i,
     });
@@ -105,7 +124,7 @@ test.describe('Waffo sandbox payment', () => {
     return checkoutReference;
   }
 
-  test('monthly subscription pays and returns to Billing', async ({
+  test('monthly subscription pays and schedules cancellation', async ({
     page,
     request,
     baseURL,
@@ -131,8 +150,28 @@ test.describe('Waffo sandbox payment', () => {
       interval: 'month',
       paid: true,
       scene: 'subscription',
-      status: 'active',
+      status: await currentSubscriptionStatus(
+        state?.subscription?.subscriptionId
+      ),
       sessionId: checkoutReference,
+    });
+    const subscriptionId = state?.subscription?.subscriptionId;
+    if (!subscriptionId) throw new Error('Missing paid Waffo subscription');
+    const canceled = await client.orders.cancelSubscription({
+      orderId: subscriptionId,
+    });
+    expect(canceled).toMatchObject({
+      orderId: subscriptionId,
+      status: 'canceling',
+    });
+    const scheduled = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+      predicate: (current) => current.subscription?.cancelAtPeriodEnd === true,
+    });
+    expect(scheduled?.subscription).toMatchObject({
+      subscriptionId,
+      status: 'active',
+      cancelAtPeriodEnd: true,
     });
   });
 
@@ -160,7 +199,9 @@ test.describe('Waffo sandbox payment', () => {
       interval: 'year',
       paid: true,
       scene: 'subscription',
-      status: 'active',
+      status: await currentSubscriptionStatus(
+        state?.subscription?.subscriptionId
+      ),
       sessionId: checkoutReference,
     });
   });
@@ -220,7 +261,9 @@ test.describe('Waffo sandbox payment', () => {
     expect(first).not.toBeNull();
     expect(first!.paymentCount).toBe(1);
     expect(first!.subscription).toMatchObject({
-      status: 'active',
+      status: await currentSubscriptionStatus(
+        first?.subscription?.subscriptionId
+      ),
       cancelAtPeriodEnd: false,
       interval: 'month',
     });
@@ -233,16 +276,12 @@ test.describe('Waffo sandbox payment', () => {
     });
     expect(settled).not.toBeNull();
     expect(settled!.paymentCount).toBe(1);
-    expect(settled!.subscription?.status).toBe('active');
+    expect(settled!.subscription?.status).toBe(first!.subscription?.status);
     expect(settled!.subscription?.cancelAtPeriodEnd).toBe(false);
   });
 });
 
 test('live GraphQL subscription contract matches the webhook query', async () => {
-  const client = new WaffoPancake({
-    merchantId: process.env.WAFFO_MERCHANT_ID!,
-    privateKey: process.env.WAFFO_PRIVATE_KEY!,
-  });
   const result = await client.graphql.query({
     query: WAFFO_SUBSCRIPTION_QUERY,
     variables: {
@@ -253,11 +292,29 @@ test('live GraphQL subscription contract matches the webhook query', async () =>
   expect(result.data).toEqual({ subscriptionOrder: null });
   const schema = await client.graphql.query<{
     __type: { enumValues: Array<{ name: string }> };
+    subscriptionStatus: { enumValues: Array<{ name: string }> };
   }>({
-    query: '{ __type(name: "PaymentRefundStatus") { enumValues { name } } }',
+    query: `{
+      __type(name: "PaymentRefundStatus") { enumValues { name } }
+      subscriptionStatus: __type(name: "SubscriptionOrderStatus") {
+        enumValues { name }
+      }
+    }`,
   });
   expect(schema.errors ?? []).toEqual([]);
   expect(
     schema.data?.__type.enumValues.map((value) => value.name).sort()
   ).toEqual(['failed', 'none', 'pending', 'refunded']);
+  expect(
+    schema.data?.subscriptionStatus.enumValues.map((value) => value.name).sort()
+  ).toEqual([
+    'active',
+    'canceled',
+    'canceling',
+    'closed',
+    'expired',
+    'past_due',
+    'pending',
+    'trialing',
+  ]);
 });

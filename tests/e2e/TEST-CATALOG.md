@@ -416,7 +416,8 @@ covers checkout mapping, order completion, subscription lifecycle changes,
 renewal period advancement, and refund handling. The signed-event SQLite suite
 (`tests/unit/payment/waffo-reconciliation.test.ts`) verifies current-state queries,
 concurrent updates, terminal cancellation, refund revocation, activation replay,
-and retry behavior for missing rows or invalid provider responses. A delayed
+trialing activation/recovery and transition to active, and retry behavior for
+missing rows or invalid provider responses. A delayed
 renewal or plan-change event must leave Billing on the provider's current plan;
 a refunded order must remain without paid access after lifecycle replay. These
 concurrency scenarios run at the provider/database boundary; the hosted sandbox
@@ -424,9 +425,13 @@ journey below continues to cover checkout and persisted billing outcomes.
 
 The Playwright journey registers and signs in, completes Waffo test checkout
 for the monthly, yearly and lifetime products, verifies the corresponding D1
-payment and subscription state, and verifies the pure payment event
+payment and subscription state, schedules cancellation of the monthly test
+subscription through the real SDK and verifies the webhook-backed cancellation
+flag, and verifies the pure payment event
 (`subscription.payment_succeeded`) does not overwrite subscription lifecycle
-state or create duplicate rows.
+state or create duplicate rows. Initial subscription status must match the live
+provider query: products with a configured trial are `trialing`, while ordinary
+subscriptions are `active`. A pending order must not satisfy this journey.
 
 Hosted checkouts return through the payment processing page with an
 order-scoped reference (`/settings/payment?checkout_id=...`). The webhook stores
@@ -444,18 +449,13 @@ by `subscription.renewed` and covered at the provider boundary.
 ### Prerequisites
 
 `pnpm e2e:waffo` runs `scripts/run-waffo-e2e.ts`, which validates the
-required env vars and launches Playwright. It does **not** start the server
-or the tunnel; set these up manually before running:
+required env vars and launches Playwright. Playwright starts the isolated local
+Worker, applies D1 migrations, and uses provider-specific local state. Configure
+the tunnel and sandbox webhook before running:
 
-1. Local dev server in E2E mode on port `3018`. The `dev` script hardcodes
-   port 3000, so start Vite directly:
-
-   ```bash
-   pnpm exec vite dev --mode e2e --host localhost --port 3018 --strictPort
-   ```
-
-   Vite's `--mode e2e` is what enables the E2E helper route in
-   `src/routes/api/e2e/users.ts` (the `x-e2e-secret` header must match).
+1. Reserve port `3018` for the isolated Worker (or set `WAFFO_E2E_PORT`). Do not
+   start a second local server on that port. The runner enables E2E mode and
+   supplies the sandbox credentials to the Worker automatically.
 2. Public tunnel to `http://localhost:3018` via **cloudflared**:
 
    ```bash

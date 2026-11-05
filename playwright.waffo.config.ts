@@ -9,7 +9,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 360_000,
-  expect: { timeout: 300_000 },
+  expect: { timeout: 30_000 },
   reporter: 'list',
   use: {
     baseURL,
