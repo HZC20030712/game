@@ -5,7 +5,7 @@ import type {
   SubscribeNewsletterParams,
   UnsubscribeNewsletterParams,
 } from '@/newsletter/types';
-import { BeehiivClient } from '@beehiiv/sdk';
+import { BeehiivClient, BeehiivError } from '@beehiiv/sdk';
 import { logOperationalEvent } from '@/lib/observability';
 
 /**
@@ -166,8 +166,10 @@ export class BeehiivNewsletterProvider implements NewsletterProvider {
       );
 
       return result.data ?? null;
-    } catch (_error) {
-      return null;
+    } catch (error) {
+      if (error instanceof BeehiivError && error.statusCode === 404)
+        return null;
+      throw error;
     }
   }
 }
