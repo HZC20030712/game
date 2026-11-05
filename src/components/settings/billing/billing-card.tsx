@@ -47,6 +47,8 @@ export function BillingCard() {
     billingSubscription?.status === 'unpaid'
       ? billingSubscription
       : null;
+  const managementSubscription =
+    overdueSubscription ?? (!subscription ? billingSubscription : null);
   const isLifetimeMember = currentPlan?.isLifetime ?? false;
   // Resolve display name from config (fallback to plan id or "Free")
   const plansRecord = getPricePlans();
@@ -257,15 +259,15 @@ export function BillingCard() {
         )}
       </CardContent>
       <CardFooter className={footerClass}>
-        {/* Unpaid subscriptions retain their billing recovery action. */}
-        {overdueSubscription && currentUser && (
+        {/* Expired and unpaid subscriptions retain their management action. */}
+        {managementSubscription && currentUser && (
           <CustomerPortalButton returnUrl={undefined}>
             {m.settings_billing_card_manage_subscription()}
           </CustomerPortalButton>
         )}
 
         {/* Free: show upgrade button */}
-        {isFreePlan && !overdueSubscription && (
+        {isFreePlan && !managementSubscription && (
           <Link
             to={Routes.Pricing}
             data-testid="billing-upgrade-plan"
@@ -276,7 +278,7 @@ export function BillingCard() {
         )}
 
         {/* Lifetime: show manage billing */}
-        {isLifetimeMember && !overdueSubscription && currentUser && (
+        {isLifetimeMember && !managementSubscription && currentUser && (
           <CustomerPortalButton returnUrl={undefined}>
             {m.settings_billing_card_manage_billing()}
           </CustomerPortalButton>
@@ -285,7 +287,7 @@ export function BillingCard() {
         {/* Subscription: show manage subscription (only when not free and not lifetime) */}
         {!isFreePlan &&
           !isLifetimeMember &&
-          !overdueSubscription &&
+          !managementSubscription &&
           currentUser && (
             <CustomerPortalButton returnUrl={undefined}>
               {m.settings_billing_card_manage_subscription()}

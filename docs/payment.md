@@ -188,6 +188,20 @@ successfully processed event may also be delivered again. Signature failures
 return `400` because retrying the same invalid request cannot make it valid.
 Check the Worker logs for `Creem webhook error`.
 
+Apply migration `0007_payment_event_order.sql` before deploying the event-ordering
+handler. Each subscription row records the last accepted provider event time in
+`providerEventAt`, separately from local `updatedAt`. Updates compare and advance
+this timestamp atomically. Stale events are acknowledged without changing state;
+a missing row still triggers a retry. At equal timestamps, suspension or scheduled
+cancellation takes precedence over activation. Canceled subscriptions are terminal.
+Existing rows start with no event timestamp and acquire one on the next accepted
+subscription event; this cannot reconstruct event history from before the migration.
+
+Entitlement checks reject active subscriptions at or after a known `periodEnd`,
+and trialing subscriptions at or after either known `trialEnd` or `periodEnd`.
+Expired rows remain available through `billingSubscription` for management, without
+paid entitlement. Missing dates retain legacy behavior; Lifetime has no expiration.
+
 ## Waffo Pancake
 
 [Waffo Pancake](https://docs.waffo.ai/integrate/ai-integration) is an external Merchant of Record payment platform supporting fixed-price SaaS subscriptions and one-time products. This template integration uses Waffo's hosted checkout and consumer portal.

@@ -118,6 +118,7 @@ export const Route = createFileRoute('/api/e2e/users')({
           role?: unknown;
           customerId?: unknown;
           billingStatus?: unknown;
+          billingExpired?: unknown;
         };
         const email = typeof body.email === 'string' ? body.email : '';
 
@@ -197,6 +198,10 @@ export const Route = createFileRoute('/api/e2e/users')({
           const id = `e2e-billing-${updatedUser.id}`;
           const customerId = updatedUser.customerId ?? `cus_${id}`;
           const now = new Date();
+          const periodEnd = new Date(
+            now.getTime() +
+              (body.billingExpired === true ? -1000 : 30 * 24 * 60 * 60 * 1000)
+          );
           await db
             .update(user)
             .set({ customerId })
@@ -215,7 +220,7 @@ export const Route = createFileRoute('/api/e2e/users')({
               status: billingStatus,
               paid: billingStatus === 'active',
               periodStart: now,
-              periodEnd: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+              periodEnd,
               createdAt: now,
               updatedAt: now,
             })
@@ -224,6 +229,7 @@ export const Route = createFileRoute('/api/e2e/users')({
               set: {
                 status: billingStatus,
                 paid: billingStatus === 'active',
+                periodEnd,
                 updatedAt: now,
               },
             });

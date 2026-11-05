@@ -23,6 +23,8 @@ export const payment = sqliteTable(
     subscriptionId: text('subscription_id'),
     sessionId: text('session_id'),
     invoiceId: text('invoice_id').unique(),
+    // Last accepted provider event time; independent of local processing time.
+    providerEventAt: integer('provider_event_at', { mode: 'timestamp_ms' }),
     type: text('type').notNull().$type<PaymentType>(), // 'subscription' | 'one_time'
     scene: text('scene').$type<PaymentScene>(), // 'subscription' | 'lifetime'
     interval: text('interval').$type<PlanInterval>(), // 'month' | 'year'

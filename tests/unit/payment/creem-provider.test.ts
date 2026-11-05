@@ -1,4 +1,7 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createClient } from '@libsql/client';
+import { drizzle } from 'drizzle-orm/libsql';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -9,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 const dbMocks = vi.hoisted(() => ({
   update: vi.fn(),
+  select: vi.fn(),
   insert: vi.fn(),
 }));
 
@@ -141,6 +145,9 @@ describe('Creem provider boundary', () => {
     process.env.CREEM_API_KEY = 'key_test';
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
     dbMocks.update.mockReset();
+    dbMocks.select.mockReturnValue({
+      from: () => ({ where: () => ({ limit: async () => [] }) }),
+    });
     dbMocks.insert.mockReset();
     mocks.createCheckout.mockReset();
     mocks.createCheckout.mockResolvedValue({
@@ -334,15 +341,13 @@ describe('Creem provider boundary', () => {
 
     expect(set).toHaveBeenCalledExactlyOnceWith({
       status,
+      providerEventAt: new Date(SUBSCRIPTION_TIMESTAMP),
       updatedAt: expect.any(Date),
     });
     expect(where).toHaveBeenCalledOnce();
-    expect(
-      new SQLiteSyncDialect().sqlToQuery(where.mock.calls[0][0])
-    ).toMatchObject({
-      sql: '"payment"."subscription_id" = ?',
-      params: ['sub_creem_buyer'],
-    });
+    const query = new SQLiteSyncDialect().sqlToQuery(where.mock.calls[0][0]);
+    expect(query.sql).toContain('"payment"."subscription_id" = ?');
+    expect(query.params).toContain('sub_creem_buyer');
   });
 
   test('retries subscription.paid when checkout.completed has not created its row', async () => {
@@ -384,5 +389,89 @@ describe('Creem provider boundary', () => {
     await expect(dispatchSubscriptionEvent(eventType)).rejects.toThrow(
       'Failed to handle Creem webhook event'
     );
+  });
+});
+
+describe('Creem event ordering with persisted state', () => {
+  test('ignores stale state, permits newer recovery, and keeps cancellation terminal', async () => {
+    process.env.CREEM_API_KEY = 'key_test';
+    process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    const client = createClient({ url: ':memory:' });
+    try {
+      await client.executeMultiple(`CREATE TABLE payment (
+        id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
+        price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
+        trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
+        updated_at INTEGER
+      );
+      INSERT INTO payment (id,subscription_id,status,paid) VALUES
+        ('payment_creem','sub_creem_buyer','active',1);
+      `);
+      await client.execute(
+        readFileSync(
+          new URL(
+            '../../../src/db/migrations/0007_payment_event_order.sql',
+            import.meta.url
+          ),
+          'utf8'
+        )
+      );
+      const db = drizzle(client);
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      const send = async (type: string, offset: number) => {
+        const event = JSON.parse(createSubscriptionPayload(type));
+        event.id += `_${offset}`;
+        event.created_at += offset;
+        const body = JSON.stringify(event);
+        const signature = createHmac('sha256', WEBHOOK_SECRET)
+          .update(body)
+          .digest('hex');
+        await new CreemProvider().handleWebhookEvent(body, signature);
+      };
+      const row = async () =>
+        (await client.execute('SELECT * FROM payment')).rows[0];
+      await send('subscription.unpaid', 2000);
+      await send('subscription.paid', 1000);
+      await send('subscription.paid', 2000);
+      expect((await row()).status).toBe('unpaid');
+      await send('subscription.paid', 3000);
+      expect((await row()).status).toBe('active');
+      await send('subscription.expired', 1000);
+      expect((await row()).status).toBe('active');
+      await send('subscription.scheduled_cancel', 4000);
+      await send('subscription.paid', 3000);
+      expect((await row()).cancel_at_period_end).toBe(1);
+      await send('subscription.canceled', 5000);
+      for (const type of [
+        'subscription.paid',
+        'subscription.active',
+        'subscription.update',
+        'subscription.trialing',
+      ]) {
+        await send(type, 4500);
+        await send(type, 6000);
+        expect((await row()).status).toBe('canceled');
+      }
+      expect((await row()).provider_event_at).toBe(
+        Date.parse(SUBSCRIPTION_TIMESTAMP) + 5000
+      );
+    } finally {
+      client.close();
+    }
+  });
+
+  test('rejects missing event timestamps rather than guessing processing order', async () => {
+    process.env.CREEM_API_KEY = 'key_test';
+    process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    const event = JSON.parse(createSubscriptionPayload('subscription.paid'));
+    delete event.created_at;
+    const body = JSON.stringify(event);
+    const signature = createHmac('sha256', WEBHOOK_SECRET)
+      .update(body)
+      .digest('hex');
+    await expect(
+      new CreemProvider().handleWebhookEvent(body, signature)
+    ).rejects.toThrow('Failed to handle Creem webhook event');
   });
 });

@@ -14,11 +14,12 @@ import { E2E_TEST_SECRET } from '../fixtures/test-data';
 async function seedSubscription(
   request: APIRequestContext,
   email: string,
-  billingStatus: 'past_due' | 'unpaid' | 'active'
+  billingStatus: 'past_due' | 'unpaid' | 'active',
+  billingExpired = false
 ) {
   const response = await request.patch('/api/e2e/users', {
     headers: { 'x-e2e-secret': E2E_TEST_SECRET },
-    data: { email, billingStatus },
+    data: { email, billingStatus, billingExpired },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
 }
@@ -96,4 +97,24 @@ test('another account does not inherit an overdue subscription or its portal act
   expect(plan.currentPlan.isFree).toBe(true);
   expect(plan.subscription).toBeNull();
   expect(plan.billingSubscription).toBeNull();
+});
+
+test('expired active subscriptions retain management without entitlement', async ({
+  page,
+  request,
+}) => {
+  const user = await registerE2EUser(request);
+  await seedSubscription(request, user.email, 'active', true);
+  await loginByForm(page, user);
+  await page.goto('/settings/billing');
+  await expect(page.getByTestId('customer-portal-button')).toBeEnabled();
+  const expired = await readPlan(page);
+  expect(expired.currentPlan.isFree).toBe(true);
+  expect(expired.subscription).toBeNull();
+  expect(expired.billingSubscription).not.toBeNull();
+  await seedSubscription(request, user.email, 'active');
+  await page.reload();
+  const renewed = await readPlan(page);
+  expect(renewed.currentPlan.isFree).toBe(false);
+  expect(renewed.subscription.status).toBe('active');
 });

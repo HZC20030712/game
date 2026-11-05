@@ -17,7 +17,7 @@ import {
   CheckoutEntity$inboundSchema,
   SubscriptionEntity$inboundSchema,
 } from 'creem/models/components';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, ne, or } from 'drizzle-orm';
 import type {
   CheckoutResult,
   CreateCheckoutParams,
@@ -461,25 +461,18 @@ export class CreemProvider implements PaymentProvider {
 
     const sub = event.object;
 
-    const db = getDb();
     // Update existing payment record with renewed period
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'active' as PaymentStatus,
-        paid: true,
-        periodStart: sub.currentPeriodStartDate ?? null,
-        periodEnd: sub.currentPeriodEndDate ?? null,
-        // Clear trial fields on renewal
-        trialStart: null,
-        trialEnd: null,
-        cancelAtPeriodEnd: false,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'active' as PaymentStatus,
+      paid: true,
+      periodStart: sub.currentPeriodStartDate ?? null,
+      periodEnd: sub.currentPeriodEndDate ?? null,
+      // Clear trial fields on renewal
+      trialStart: null,
+      trialEnd: null,
+      cancelAtPeriodEnd: false,
+      updatedAt: new Date(),
+    });
 
     logOperationalEvent.log('<< Handle Creem subscription paid success');
   }
@@ -494,18 +487,11 @@ export class CreemProvider implements PaymentProvider {
 
     const sub = event.object;
 
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'canceled' as PaymentStatus,
-        cancelAtPeriodEnd: !sub.canceledAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'canceled' as PaymentStatus,
+      cancelAtPeriodEnd: !sub.canceledAt,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log('<< Marked payment record as canceled');
   }
 
@@ -523,19 +509,10 @@ export class CreemProvider implements PaymentProvider {
       event.id
     );
 
-    const sub = event.object;
-
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        cancelAtPeriodEnd: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      cancelAtPeriodEnd: true,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log(
       '<< Marked payment record as scheduled for cancellation'
     );
@@ -552,19 +529,10 @@ export class CreemProvider implements PaymentProvider {
   ): Promise<void> {
     logOperationalEvent.log('>> Handle Creem subscription expired:', event.id);
 
-    const sub = event.object;
-
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'past_due' as PaymentStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'past_due' as PaymentStatus,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log('<< Marked payment record as past due (expired)');
   }
 
@@ -574,17 +542,10 @@ export class CreemProvider implements PaymentProvider {
   ): Promise<void> {
     logOperationalEvent.log('>> Handle Creem subscription unpaid:', event.id);
 
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'unpaid' as PaymentStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, event.object.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, event.object.id);
+    await this.updateSubscriptionState(event, {
+      status: 'unpaid' as PaymentStatus,
+      updatedAt: new Date(),
+    });
   }
 
   /**
@@ -598,19 +559,10 @@ export class CreemProvider implements PaymentProvider {
   ): Promise<void> {
     logOperationalEvent.log('>> Handle Creem subscription past_due:', event.id);
 
-    const sub = event.object;
-
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'past_due' as PaymentStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'past_due' as PaymentStatus,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log('<< Marked payment record as past_due');
   }
 
@@ -627,23 +579,16 @@ export class CreemProvider implements PaymentProvider {
 
     const sub = event.object;
 
-    const db = getDb();
     // Creem has no separate trial fields; period dates ARE the trial dates.
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'trialing' as PaymentStatus,
-        paid: true,
-        periodStart: sub.currentPeriodStartDate ?? null,
-        periodEnd: sub.currentPeriodEndDate ?? null,
-        trialStart: sub.currentPeriodStartDate ?? null,
-        trialEnd: sub.currentPeriodEndDate ?? null,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'trialing' as PaymentStatus,
+      paid: true,
+      periodStart: sub.currentPeriodStartDate ?? null,
+      periodEnd: sub.currentPeriodEndDate ?? null,
+      trialStart: sub.currentPeriodStartDate ?? null,
+      trialEnd: sub.currentPeriodEndDate ?? null,
+      updatedAt: new Date(),
+    });
 
     logOperationalEvent.log('<< Handle Creem subscription trialing success');
   }
@@ -656,19 +601,10 @@ export class CreemProvider implements PaymentProvider {
   ): Promise<void> {
     logOperationalEvent.log('>> Handle Creem subscription paused:', event.id);
 
-    const sub = event.object;
-
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'paused' as PaymentStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'paused' as PaymentStatus,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log('<< Marked payment record as paused');
   }
 
@@ -688,20 +624,13 @@ export class CreemProvider implements PaymentProvider {
 
     const sub = event.object;
 
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        status: 'active' as PaymentStatus,
-        paid: true,
-        periodStart: sub.currentPeriodStartDate ?? null,
-        periodEnd: sub.currentPeriodEndDate ?? null,
-        updatedAt: new Date(),
-      })
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, {
+      status: 'active' as PaymentStatus,
+      paid: true,
+      periodStart: sub.currentPeriodStartDate ?? null,
+      periodEnd: sub.currentPeriodEndDate ?? null,
+      updatedAt: new Date(),
+    });
     logOperationalEvent.log(
       '<< Updated subscription record to active with period dates'
     );
@@ -723,8 +652,7 @@ export class CreemProvider implements PaymentProvider {
 
     const sub = event.object;
 
-    const db = getDb();
-    const updateSet: Record<string, unknown> = {
+    const updateSet: Partial<typeof payment.$inferInsert> = {
       updatedAt: new Date(),
     };
     if (sub.currentPeriodStartDate) {
@@ -738,28 +666,68 @@ export class CreemProvider implements PaymentProvider {
       updateSet.status = sub.status as PaymentStatus;
     }
 
-    const result = await db
-      .update(payment)
-      .set(updateSet)
-      .where(eq(payment.subscriptionId, sub.id))
-      .returning({ id: payment.id });
-
-    this.assertSubscriptionUpdated(result, event.eventType, sub.id);
+    await this.updateSubscriptionState(event, updateSet);
     logOperationalEvent.log(
       '<< Updated subscription record from subscription.update'
     );
   }
 
-  private assertSubscriptionUpdated(
-    result: Array<{ id: string }>,
-    eventType: string,
-    subscriptionId: string
-  ): void {
-    if (result.length === 0) {
+  /** Atomically ignore stale events while retaining retries for missing rows. */
+  private async updateSubscriptionState(
+    event: CreemSubscriptionEvent<string>,
+    changes: Partial<typeof payment.$inferInsert>
+  ): Promise<void> {
+    const timestamp = event.created_at;
+    if (!Number.isFinite(timestamp) || timestamp <= 0) {
+      throw new Error('Invalid Creem subscription event timestamp');
+    }
+    const eventAt = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+    if (!Number.isFinite(eventAt.getTime())) {
+      throw new Error('Invalid Creem subscription event timestamp');
+    }
+    // For timestamp ties, suspending access or scheduling cancellation wins.
+    const restrictive =
+      changes.cancelAtPeriodEnd === true ||
+      ['canceled', 'past_due', 'unpaid', 'paused'].includes(
+        changes.status ?? ''
+      );
+    const db = getDb();
+    const result = await db
+      .update(payment)
+      .set({
+        ...changes,
+        providerEventAt: eventAt,
+      })
+      .where(
+        and(
+          eq(payment.subscriptionId, event.object.id),
+          changes.status === 'canceled'
+            ? undefined
+            : ne(payment.status, 'canceled'),
+          or(
+            isNull(payment.providerEventAt),
+            lt(payment.providerEventAt, eventAt),
+            restrictive ? eq(payment.providerEventAt, eventAt) : undefined
+          )
+        )
+      )
+      .returning({ id: payment.id });
+    if (result.length > 0) return;
+
+    const [existing] = await db
+      .select({ id: payment.id })
+      .from(payment)
+      .where(eq(payment.subscriptionId, event.object.id))
+      .limit(1);
+    if (!existing) {
       throw new Error(
-        `No payment record found for ${eventType}: ${subscriptionId}`
+        `No payment record found for ${event.eventType}: ${event.object.id}`
       );
     }
+    logOperationalEvent.info(
+      'Ignored stale or terminal Creem subscription event',
+      event.id
+    );
   }
 
   // ─── Record Creation ──────────────────────────────────────

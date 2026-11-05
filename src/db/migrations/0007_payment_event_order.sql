@@ -1,0 +1,1 @@
+ALTER TABLE `payment` ADD `provider_event_at` integer;

@@ -202,6 +202,7 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
       )
       .orderBy(desc(payment.createdAt));
 
+    const now = Date.now();
     let userLifetimePlan: PricePlan | null = null;
     let activeSubscription: Subscription | null = null;
     // Billing management must remain available after payment collection fails.
@@ -240,6 +241,11 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
           !userLifetimePlan &&
           rec.paid &&
           (rec.status === 'active' || rec.status === 'trialing') &&
+          // Missing end dates remain compatible with legacy payment records.
+          (rec.periodEnd == null || rec.periodEnd.getTime() > now) &&
+          (rec.status !== 'trialing' ||
+            rec.trialEnd == null ||
+            rec.trialEnd.getTime() > now) &&
           !activeSubscription
         ) {
           activeSubscription = subscription;

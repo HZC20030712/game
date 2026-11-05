@@ -575,3 +575,9 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Pricing cards select an enabled price for the requested billing interval, even when a retired price precedes it.
 - New checkout rejects disabled plans or prices before creating a checkout intent or contacting a payment provider.
 - Existing purchases continue to resolve their historical plan and price for billing and webhook processing.
+
+## Subscription event ordering and expiry
+
+- Active subscriptions past a known period end, and trials past a known trial or period end, do not grant paid entitlement. The billing portal remains available.
+- A newer valid period restores entitlement; Lifetime and legacy records without end dates retain their existing behavior.
+- Creem stale or duplicate lifecycle events do not overwrite newer state. Cancellation is terminal, and events arriving before checkout still retry.
