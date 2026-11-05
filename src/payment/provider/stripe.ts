@@ -730,6 +730,29 @@ export class StripeProvider implements PaymentProvider {
   }
 
   /**
+   * invoice.paid may arrive after the subscription was deleted locally. Keep
+   * the terminal status and grant nothing, but record the payment evidence.
+   * A row that already has an invoice (paid or refunded) keeps its paid flag.
+   */
+  private async recordTerminalInvoice(
+    record: Payment,
+    invoice: Stripe.Invoice
+  ): Promise<void> {
+    await getDb()
+      .update(payment)
+      .set({
+        invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+        paid: sql`case when ${payment.invoiceId} is null then 1 else ${payment.paid} end`,
+        updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
+      })
+      .where(eq(payment.id, record.id));
+    logOperationalEvent.info(
+      'Recorded invoice for a terminal Stripe subscription',
+      invoice.id
+    );
+  }
+
+  /**
    * Read the current provider state, then compare-and-swap the local revision.
    * A concurrent write requires a fresh Stripe read, not a stale snapshot retry.
    * updatedAt advances by at least 1ms, including writes within the same clock tick.
@@ -737,7 +760,8 @@ export class StripeProvider implements PaymentProvider {
   private async syncSubscription(
     subscriptionId: string,
     initial?: Payment,
-    invoice?: Stripe.Invoice
+    invoice?: Stripe.Invoice,
+    eventSubscription?: Stripe.Subscription
   ): Promise<Stripe.Subscription | null> {
     const db = getDb();
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -752,15 +776,22 @@ export class StripeProvider implements PaymentProvider {
                 .orderBy(desc(payment.createdAt))
                 .limit(1)
             )[0];
-      if (!record)
+      if (!record) {
+        if (eventSubscription) {
+          await this.handleMissingSubscriptionRecord(eventSubscription);
+          return null;
+        }
         throw new Error(
           `No payment record for Stripe subscription ${subscriptionId}`
         );
+      }
       if (
         record.status === 'canceled' ||
         record.status === 'incomplete_expired'
-      )
+      ) {
+        if (invoice) await this.recordTerminalInvoice(record, invoice);
         return null;
+      }
 
       const current = await this.stripe.subscriptions.retrieve(subscriptionId);
       const priceId = current.items.data[0]?.price.id;
@@ -1014,7 +1045,45 @@ export class StripeProvider implements PaymentProvider {
   private async onUpdateSubscription(
     stripeSubscription: Stripe.Subscription
   ): Promise<void> {
-    await this.syncSubscription(stripeSubscription.id);
+    await this.syncSubscription(
+      stripeSubscription.id,
+      undefined,
+      undefined,
+      stripeSubscription
+    );
+  }
+
+  /**
+   * A subscription created by this app may arrive before its checkout row:
+   * retry. Subscriptions from other products sharing the Stripe account (or
+   * created in the Dashboard) can never get a row, so acknowledge them.
+   * Ownership lookup errors propagate so Stripe retries instead of dropping.
+   */
+  private async handleMissingSubscriptionRecord(
+    stripeSubscription: Stripe.Subscription
+  ): Promise<void> {
+    const customerId =
+      typeof stripeSubscription.customer === 'string'
+        ? stripeSubscription.customer
+        : stripeSubscription.customer?.id;
+    let owned = Boolean(stripeSubscription.metadata?.userId);
+    if (!owned && customerId) {
+      const [owner] = await getDb()
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.customerId, customerId))
+        .limit(1);
+      owned = Boolean(owner);
+    }
+    if (owned) {
+      throw new Error(
+        `No payment record for Stripe subscription ${stripeSubscription.id}`
+      );
+    }
+    logOperationalEvent.info(
+      'Ignored event for a Stripe subscription not created by this app',
+      stripeSubscription.id
+    );
   }
 
   /**
@@ -1051,9 +1120,7 @@ export class StripeProvider implements PaymentProvider {
         '<< Marked payment record for subscription as canceled'
       );
     } else {
-      throw new Error(
-        `No payment record for Stripe subscription ${stripeSubscription.id}`
-      );
+      await this.handleMissingSubscriptionRecord(stripeSubscription);
     }
   }
 

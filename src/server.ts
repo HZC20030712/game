@@ -104,19 +104,9 @@ export default {
         )
       : await resolve(request);
 
-    // Add CORS headers to extension responses (clone so headers stay mutable).
+    // Extension responses get CORS headers in the same single header copy.
     if (isTrustedExtensionOrigin(origin, trustedExtensionOrigins)) {
-      const headers = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders(origin))) {
-        headers.set(key, value);
-      }
-      return withResponseSecurityHeaders(
-        new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        })
-      );
+      return withResponseSecurityHeaders(response, corsHeaders(origin));
     }
 
     return withResponseSecurityHeaders(response);

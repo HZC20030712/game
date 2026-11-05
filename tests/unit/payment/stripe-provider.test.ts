@@ -1282,3 +1282,93 @@ describe('Stripe provider lifecycle', () => {
     expect(providerMocks.sendPaymentNotification).not.toHaveBeenCalled();
   });
 });
+
+describe('Stripe subscriptions without a local payment row', () => {
+  async function createDatabase(customerOwner?: string) {
+    const { client, db } = await createSubscriptionDatabase();
+    await client.executeMultiple(`DELETE FROM payment;
+      CREATE TABLE user (id TEXT PRIMARY KEY, customer_id TEXT);`);
+    if (customerOwner) {
+      await client.execute({
+        sql: 'INSERT INTO user (id, customer_id) VALUES (?, ?)',
+        args: [customerOwner, 'cus_test'],
+      });
+    }
+    dbMocks.select.mockImplementation(db.select.bind(db));
+    dbMocks.update.mockImplementation(db.update.bind(db));
+    return client;
+  }
+
+  test.each([
+    'customer.subscription.updated',
+    'customer.subscription.deleted',
+  ])('acknowledges %s for a subscription this app did not create', async (eventType) => {
+    const client = await createDatabase();
+    try {
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      await expect(
+        dispatch(provider, eventType, subscription({ metadata: {} }))
+      ).resolves.toBeUndefined();
+      expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    } finally {
+      client.close();
+    }
+  });
+
+  test.each([
+    ['metadata userId', undefined, { userId: 'user_test' }],
+    ['known customer', 'user_test', {}],
+  ])('retries an app-owned subscription identified by %s', async (_name, owner, metadata) => {
+    const client = await createDatabase(owner);
+    try {
+      const provider = new StripeProvider();
+      configureStripeClient(provider);
+      for (const eventType of [
+        'customer.subscription.updated',
+        'customer.subscription.deleted',
+      ]) {
+        await expect(
+          dispatch(provider, eventType, subscription({ metadata }))
+        ).rejects.toThrow('Failed to handle webhook event');
+      }
+    } finally {
+      client.close();
+    }
+  });
+});
+
+describe('invoice.paid for a locally canceled subscription', () => {
+  test.each([
+    [null, 0, 'in_late', 1],
+    ['in_test', 0, 'in_test', 0],
+  ])('with invoice %s keeps canceled status and records evidence', async (existingInvoice, paid, expectedInvoice, expectedPaid) => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      await client.execute({
+        sql: "UPDATE payment SET status='canceled', invoice_id=?, paid=?",
+        args: [existingInvoice, paid],
+      });
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      await dispatch(provider, 'invoice.paid', {
+        id: 'in_late',
+        subscription: 'sub_test',
+        customer: 'cus_test',
+      });
+      const row = (
+        await client.execute('SELECT status, paid, invoice_id FROM payment')
+      ).rows[0];
+      expect(row).toMatchObject({
+        status: 'canceled',
+        paid: expectedPaid,
+        invoice_id: expectedInvoice,
+      });
+      expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    } finally {
+      client.close();
+    }
+  });
+});

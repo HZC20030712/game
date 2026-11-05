@@ -84,4 +84,23 @@ describe('response security header defaults', () => {
     }
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
+
+  it('applies overrides such as CORS in the same copy and lets them win', async () => {
+    const response = withResponseSecurityHeaders(
+      new Response('ok', {
+        status: 201,
+        headers: { Vary: 'Accept', 'X-Frame-Options': 'DENY' },
+      }),
+      { Vary: 'Origin', 'Access-Control-Allow-Origin': 'chrome-extension://x' }
+    );
+
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.status).toBe(201);
+    expect(response.headers.get('vary')).toBe('Origin');
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'chrome-extension://x'
+    );
+    expect(await response.text()).toBe('ok');
+  });
 });

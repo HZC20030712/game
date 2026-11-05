@@ -41,10 +41,10 @@ export function Provider({
   }, [queryClient, session.refetch]);
 
   useEffect(() => {
-    if (session.isPending || session.isRefetching) {
-      void queryClient.cancelQueries({ queryKey: ['private'] });
-      return;
-    }
+    // Focus/visibility refreshes set isRefetching without changing identity.
+    // Wait for a settled session; keys are user-scoped and explicit auth
+    // changes already clear the cache, so never cancel in-flight queries here.
+    if (session.isPending || session.isRefetching) return;
     clearPrivateCache(queryClient, session.error ? undefined : userId);
   }, [
     queryClient,
