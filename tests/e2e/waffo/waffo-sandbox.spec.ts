@@ -379,7 +379,8 @@ test.describe('Waffo sandbox payment', () => {
     expect(revoked?.latestPayment).toMatchObject({
       id: orderId,
       paid: false,
-      status: 'canceled',
+      // Refunds revoke access without rewriting the original order status.
+      status: 'completed',
       scene: 'lifetime',
     });
     const access = await request.get('/api/e2e/users', {

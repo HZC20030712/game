@@ -205,8 +205,9 @@ local entitlements:
 
 - Full merchant refund: complete a Lifetime payment, verify the remote order is
   in test mode, submit a full refund, wait for `refundStatus=refunded` and
-  `isFullyRefunded=true`, then verify the local row is canceled and no paid
-  entitlement remains. A ticket in `processing` is not a passing result.
+  `isFullyRefunded=true`, then verify the local row has `paid=false` and no paid
+  entitlement remains. The original `completed` order status is preserved.
+  A ticket in `processing` is not a passing result.
 - Immediate plan changes: create a dedicated subscription with `withTrial=false`,
   confirm monthly-to-yearly and yearly-to-monthly changes on the hosted page,
   and verify the old/new order relationship, product, period and local access.
@@ -231,16 +232,17 @@ The refund case allows 35 minutes for provider execution (40 minutes for the
 whole test): an observed Test Mode refund completed about 23 minutes after
 submission. Keep the tunnel running throughout. A timeout remains a failure;
 late provider completion after fixture cleanup does not prove local revocation.
-The hosted checkout helper waits for the cashier's payment-WebSocket readiness
-signal before entering card data. An enabled form alone is insufficient: the
-sandbox can throw `InvalidStateError` while that connection is still opening.
+The hosted checkout helper waits for the payment-WebSocket readiness signal
+on `checkout-sandbox.waffo.com`. An enabled form alone is insufficient there:
+submitting before the connection opens throws `InvalidStateError`. Waffo also
+serves `cashier-sandbox.waffo.com`, which does not emit that signal; its form
+uses the ordinary field and submit readiness checks.
 
-Verification status as of 2026-11-05: a real monthly-to-yearly replacement and
-local entitlement handoff passed within a diagnostic run. The complete return
-to monthly has not passed. A real full refund reached provider success after
-the original test timed out; its local revocation path still needs a fresh run
-with the extended deadline. These two added cases are not recorded as passing
-end-to-end checks. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
+Verification status as of 2026-11-05: the complete monthly-to-yearly-to-monthly
+journey passed in a focused live run, including local entitlement handoff,
+order linkage and billing periods. A real full refund reached provider success
+after the original test timed out; its local revocation path is being verified
+with the extended deadline. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
 
 ```bash
 pnpm e2e:waffo -- --grep 'merchant refund|immediate plan'
