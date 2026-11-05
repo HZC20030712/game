@@ -5,7 +5,7 @@ import type { Payment } from '@/db/types';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
 import { sendPaymentNotification } from '@/notification';
 import { InvalidWebhookSignatureError } from '@/payment/errors';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { Stripe } from 'stripe';
 import type {
   CheckoutResult,
@@ -774,7 +774,8 @@ export class StripeProvider implements PaymentProvider {
       await db
         .update(payment)
         .set({
-          // invoiceId: invoice.id, // do not update invoiceId
+          // Preserve the original invoice while repairing checkout rows without one.
+          invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
           paid: true, // Mark as paid
           interval: this.mapStripeIntervalToPlanInterval(subscription),
           status: this.mapSubscriptionStatusToPaymentStatus(
@@ -836,7 +837,8 @@ export class StripeProvider implements PaymentProvider {
       const paidTransition = await db
         .update(payment)
         .set({
-          // invoiceId: invoice.id, // do not update invoiceId
+          // Preserve the original invoice while repairing checkout rows without one.
+          invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
           status: 'completed', // One-time payments are completed when invoice is paid
           paid: true, // Mark as paid
           updatedAt: new Date(),
@@ -849,6 +851,17 @@ export class StripeProvider implements PaymentProvider {
           )
         )
         .returning({ id: payment.id });
+
+      // A previously paid or refunded row may also predate invoice linkage.
+      // Repair only the reference; never regrant access or repeat benefits.
+      if (paidTransition.length === 0 && !paymentRecord.invoiceId) {
+        await db
+          .update(payment)
+          .set({
+            invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+          })
+          .where(eq(payment.id, paymentRecord.id));
+      }
 
       // Apply lifetime-plan benefits only on the first paid transition.
       if (

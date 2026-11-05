@@ -1,4 +1,6 @@
 import Stripe from 'stripe';
+import { createClient } from '@libsql/client';
+import { drizzle } from 'drizzle-orm/libsql';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -977,6 +979,81 @@ describe('Stripe provider lifecycle', () => {
         periodEnd: new Date(periodEnd * 1000),
       })
     );
+  });
+
+  test.each([
+    false,
+    true,
+  ])('links a recovered lifetime invoice and revokes access on refund (already paid: %s)', async (alreadyPaid) => {
+    const client = createClient({ url: ':memory:' });
+    try {
+      await client.executeMultiple(`
+        CREATE TABLE payment (
+          id TEXT PRIMARY KEY, price_id TEXT NOT NULL, user_id TEXT NOT NULL,
+          customer_id TEXT NOT NULL, subscription_id TEXT, session_id TEXT,
+          invoice_id TEXT UNIQUE, type TEXT NOT NULL, scene TEXT, interval TEXT,
+          status TEXT NOT NULL, paid INTEGER NOT NULL, period_start INTEGER,
+          period_end INTEGER, cancel_at_period_end INTEGER, trial_start INTEGER,
+          trial_end INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        );
+        INSERT INTO payment (id,price_id,user_id,customer_id,session_id,type,scene,status,paid,created_at,updated_at)
+        VALUES ('payment_test','price_lifetime','user_test','cus_test','cs_lifetime','one_time','lifetime','completed',${alreadyPaid ? 1 : 0},1,1);
+      `);
+      const db = drizzle(client);
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      stripe.checkout.sessions.list.mockResolvedValue({
+        data: [
+          {
+            id: 'cs_lifetime',
+            customer: 'cus_test',
+            invoice: 'in_recovered',
+            metadata: { userId: 'user_test', priceId: 'price_lifetime' },
+          },
+        ],
+      });
+      stripe.checkout.sessions.retrieve.mockResolvedValue({
+        id: 'cs_lifetime',
+        metadata: {},
+      });
+      const invoice = {
+        id: 'in_recovered',
+        customer: 'cus_test',
+        payment_intent: 'pi_recovered',
+        subscription: null,
+        amount_paid: 19900,
+      };
+      await dispatch(provider, 'invoice.paid', invoice);
+      let row = (
+        await client.execute('SELECT invoice_id,paid,status FROM payment')
+      ).rows[0];
+      expect(row).toMatchObject({
+        invoice_id: 'in_recovered',
+        paid: 1,
+        status: 'completed',
+      });
+      await dispatch(provider, 'charge.refunded', {
+        id: 'ch_recovered',
+        customer: 'cus_test',
+        invoice: 'in_recovered',
+        refunded: true,
+      });
+      await dispatch(provider, 'invoice.paid', invoice);
+      row = (await client.execute('SELECT invoice_id,paid,status FROM payment'))
+        .rows[0];
+      expect(row).toMatchObject({
+        invoice_id: 'in_recovered',
+        paid: 0,
+        status: 'canceled',
+      });
+      expect(providerMocks.sendPaymentNotification).toHaveBeenCalledTimes(
+        alreadyPaid ? 0 : 1
+      );
+    } finally {
+      client.close();
+    }
   });
 
   test('revokes a lifetime payment after a full charge refund', async () => {
