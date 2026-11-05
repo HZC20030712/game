@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   select: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  batch: vi.fn(),
 }));
 
 vi.mock('@waffo/pancake-ts', async (importOriginal) => {
@@ -46,7 +47,38 @@ function snapshot(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function dispatch(eventType: string) {
+function mockReplacementSnapshots(
+  nextOverrides: Record<string, unknown> = {},
+  originOverrides: Record<string, unknown> = {}
+) {
+  mocks.query.mockImplementation(
+    async ({ variables }: { variables: { id: string } }) =>
+      variables.id === 'ORD_replacement'
+        ? snapshot({
+            id: 'ORD_replacement',
+            billingPeriod: 'yearly',
+            currentPeriodEnd: '2027-10-08',
+            subscriptionProduct: { id: 'PROD_yearly' },
+            changeOriginOrderId: 'ORD_subscription',
+            supersededByOrderId: null,
+            merchantProvidedBuyerIdentity: 'user_test',
+            orderMerchantExternalId: 'ref_replacement',
+            ...nextOverrides,
+          })
+        : snapshot({
+            status: 'closed',
+            changeOriginOrderId: null,
+            supersededByOrderId: 'ORD_replacement',
+            merchantProvidedBuyerIdentity: 'user_test',
+            ...originOverrides,
+          })
+  );
+}
+
+async function dispatch(
+  eventType: string,
+  dataOverrides: Record<string, unknown> = {}
+) {
   const payload = JSON.stringify({
     id: `delivery_${eventType}`,
     eventId: `event_${eventType}`,
@@ -63,6 +95,7 @@ async function dispatch(eventType: string) {
       orderMetadata: { userId: 'user_test', priceId: 'PROD_obsolete' },
       productMetadata: { priceId: 'PROD_obsolete' },
       amount: '9.90',
+      ...dataOverrides,
     },
   });
   const timestamp = Date.now();
@@ -118,6 +151,7 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     mocks.select.mockImplementation(db.select.bind(db));
     mocks.insert.mockImplementation(db.insert.bind(db));
     mocks.update.mockImplementation(db.update.bind(db));
+    mocks.batch.mockImplementation(db.batch.bind(db));
     mocks.query.mockResolvedValue(snapshot());
   });
 
@@ -335,6 +369,87 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     mocks.query.mockResolvedValue(snapshot({ payments: [{ refundStatus }] }));
     await dispatch('subscription.renewed');
     expect((await row()).paid).toBe(refundStatus === 'refunded' ? 0 : 1);
+  });
+
+  test('plan-change replacement closes the old order and survives replay and refund', async () => {
+    mockReplacementSnapshots();
+    const data = {
+      orderId: 'ORD_replacement',
+      paymentId: 'PAY_replacement',
+      merchantProvidedBuyerIdentity: 'user_test',
+      orderMetadata: {
+        userId: 'user_test',
+        paymentReference: 'ref_replacement',
+      },
+    };
+    await dispatch('subscription.plan_changed', data);
+    await dispatch('subscription.plan_changed', data);
+    expect(await row()).toMatchObject({ status: 'canceled', paid: 0 });
+    const replacement = async () =>
+      (await client.execute("SELECT * FROM payment WHERE id='ORD_replacement'"))
+        .rows[0];
+    expect(await replacement()).toMatchObject({
+      user_id: 'user_test',
+      subscription_id: 'ORD_replacement',
+      price_id: 'PROD_yearly',
+      interval: 'year',
+      paid: 1,
+      session_id: 'ref_replacement',
+    });
+    expect(
+      (
+        await client.execute(
+          "SELECT count(*) AS count FROM payment WHERE user_id='user_test' AND paid=1"
+        )
+      ).rows[0]?.count
+    ).toBe(1);
+    await dispatch('refund.succeeded', data);
+    await dispatch('subscription.plan_changed', data);
+    expect(await replacement()).toMatchObject({ paid: 0 });
+    expect(await row()).toMatchObject({ paid: 0 });
+  });
+
+  test.each([
+    'missing origin',
+    'wrong backlink',
+    'wrong buyer',
+    'pending replacement',
+    'invoice collision',
+  ])('invalid plan replacement preserves the original entitlement: %s', async (scenario) => {
+    mockReplacementSnapshots(
+      scenario === 'wrong buyer'
+        ? { merchantProvidedBuyerIdentity: 'user_other' }
+        : scenario === 'pending replacement'
+          ? { status: 'pending' }
+          : {},
+      scenario === 'wrong backlink'
+        ? { supersededByOrderId: 'ORD_unrelated' }
+        : {}
+    );
+    if (scenario === 'missing origin') {
+      await client.execute("DELETE FROM payment WHERE id='ORD_subscription'");
+    }
+    await expect(
+      dispatch('subscription.plan_changed', {
+        orderId: 'ORD_replacement',
+        paymentId:
+          scenario === 'invoice collision' ? 'PAY_first' : 'PAY_replacement',
+      })
+    ).rejects.toThrow('Failed to handle Waffo webhook event');
+    expect(
+      (await client.execute("SELECT * FROM payment WHERE id='ORD_replacement'"))
+        .rows
+    ).toHaveLength(0);
+    if (scenario !== 'missing origin') {
+      expect(await row()).toMatchObject({
+        status: 'active',
+        paid: 1,
+        updated_at: 1,
+      });
+    }
+    expect(
+      (await client.execute("SELECT * FROM payment WHERE id='other'")).rows[0]
+    ).toMatchObject({ paid: 1, updated_at: 1 });
   });
 
   test('transport failure retries without mutating state', async () => {

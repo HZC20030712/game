@@ -284,6 +284,18 @@ and `closed` states also become terminal locally. Later lifecycle events cannot
 reactivate the same order ID. Late activation queries current state before
 insertion; duplicate insertion never overwrites an existing row.
 
+A completed plan change replaces the Waffo order. The platform emits
+`subscription.plan_changed` for the replacement without sending the usual
+activation/cancellation pair. When that replacement has no local row, the
+handler verifies `changeOriginOrderId`, the origin's `supersededByOrderId`,
+terminal origin status, and both orders' buyer identities against the existing
+local owner. A transactional D1 batch inserts the replacement and retires the
+origin. Conflicts on the replacement ID do not overwrite its existing state;
+other insertion failures roll back the retirement. The replacement then uses
+the normal revision-protected reconciliation path. A missing origin remains
+retryable. The sandbox tests exercise both immediate upgrade and merchant-priced
+immediate downgrade; next-period execution is a separate time-dependent boundary.
+
 Refunds also advance the revision. Ordinary lifecycle updates preserve
 `paid = false`, so renewal, recovery, plan changes, and activation replay do not
 undo refund revocation. A successful refund in the queried payments revokes
@@ -291,8 +303,8 @@ access even on late activation. This conservative policy keeps that order
 revoked until manually resolved; it does not automatically restore access for a
 later charge on the same refunded order.
 
-Missing local rows cause cancellation, lifecycle updates, and successful refunds
-to fail for retry, including a refund delivered before order creation. There is
+Missing local rows cause cancellation, ordinary lifecycle updates, and successful
+refunds to fail for retry, including a refund delivered before order creation. There is
 no persistent event inbox or tombstone: if provider retries are exhausted before
 the row exists, operators must replay the event after resolving the failure.
 
