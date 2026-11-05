@@ -1,5 +1,6 @@
 import { createClient, type Client } from '@libsql/client';
 import { readFileSync, readdirSync } from 'node:fs';
+import { apiKey } from '@better-auth/api-key';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { createAuthMiddleware } from 'better-auth/api';
@@ -8,7 +9,7 @@ import { drizzle } from 'drizzle-orm/libsql';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@/db/schema';
-import { account, session, user, verification } from '@/db/auth.schema';
+import { account, apikey, session, user, verification } from '@/db/auth.schema';
 import type { SendEmailResult, SendTemplateParams } from '@/mail/types';
 import {
   payment,
@@ -80,7 +81,7 @@ function setupAuth() {
       after: createAuthMiddleware(finishDeleteAccountVerification),
     },
     databaseHooks: accountDeletionHooks,
-    plugins: [admin(), bearer()],
+    plugins: [admin(), bearer(), apiKey()],
   });
 }
 
@@ -658,12 +659,67 @@ describe('Better Auth deletion endpoints', () => {
   it.each([
     'self',
     'admin',
+  ] as const)('removes only the deleted account API keys after %s deletion', async (mode) => {
+    const owner = await register();
+    const other = await register('other@example.test');
+    const administrator =
+      mode === 'admin' ? await register('admin@example.test', 'admin') : null;
+    const createKey = async (cookie: string) => {
+      const response = await post(
+        'api-key/create',
+        { name: 'Deletion key' },
+        cookie
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()) as { id: string; key: string };
+    };
+    const ownedKey = await createKey(owner.cookie);
+    const otherKey = await createKey(other.cookie);
+    expect(
+      await auth.api.verifyApiKey({ body: { key: ownedKey.key } })
+    ).toMatchObject({ valid: true });
+    const token =
+      mode === 'self' ? await requestDeletionToken(owner) : undefined;
+    const response =
+      mode === 'admin'
+        ? await post(
+            'admin/remove-user',
+            { userId: owner.id },
+            administrator!.cookie
+          )
+        : await post('delete-user', { token }, owner.cookie);
+    expect(response.status).toBe(200);
+    // Verify the installed plugin rejects the original secret after deletion.
+    expect(
+      await auth.api.verifyApiKey({ body: { key: ownedKey.key } })
+    ).toMatchObject({ valid: false });
+    expect(
+      await db.select().from(apikey).where(eq(apikey.referenceId, owner.id))
+    ).toEqual([]);
+    expect(
+      await db.select().from(apikey).where(eq(apikey.id, otherKey.id))
+    ).toHaveLength(1);
+    expect(
+      await auth.api.verifyApiKey({ body: { key: otherKey.key } })
+    ).toMatchObject({ valid: true });
+  });
+
+  it.each([
+    'self',
+    'admin',
   ] as const)('preserves credentials after %s cleanup failure and retries', async (mode) => {
     const owner = await register();
     const administrator =
       mode === 'admin' ? await register('admin@example.test', 'admin') : null;
     await insertFile(owner.id);
     await insertPayment(owner.id, 'canceled', new Date(0));
+    const keyResponse = await post(
+      'api-key/create',
+      { name: 'Cleanup retry key' },
+      owner.cookie
+    );
+    expect(keyResponse.status).toBe(200);
+    const ownedKey = (await keyResponse.json()) as { id: string; key: string };
     let token = mode === 'self' ? await requestDeletionToken(owner) : undefined;
     const remove = () =>
       mode === 'admin'
@@ -672,6 +728,12 @@ describe('Better Auth deletion endpoints', () => {
     mocks.deleteFile.mockRejectedValueOnce(new Error('storage down'));
     const failed = await remove();
     expect(failed.status).toBe(503);
+    expect(
+      await auth.api.verifyApiKey({ body: { key: ownedKey.key } })
+    ).toMatchObject({ valid: true });
+    expect(
+      await db.select().from(apikey).where(eq(apikey.id, ownedKey.id))
+    ).toHaveLength(1);
     expect(
       await db.select().from(account).where(eq(account.userId, owner.id))
     ).toHaveLength(1);
@@ -705,6 +767,12 @@ describe('Better Auth deletion endpoints', () => {
       expect(mocks.deleteFile).toHaveBeenCalledTimes(cleanups);
     }
     expect((await remove()).status).toBe(200);
+    expect(
+      await auth.api.verifyApiKey({ body: { key: ownedKey.key } })
+    ).toMatchObject({ valid: false });
+    expect(
+      await db.select().from(apikey).where(eq(apikey.id, ownedKey.id))
+    ).toEqual([]);
     if (mode === 'admin') expect(mocks.send).not.toHaveBeenCalled();
     expect(
       await db.select().from(user).where(eq(user.id, owner.id))

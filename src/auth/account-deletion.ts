@@ -1,7 +1,7 @@
 import { APIError } from 'better-auth/api';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { user } from '@/db/auth.schema';
+import { apikey, user } from '@/db/auth.schema';
 import {
   payment,
   userFiles,
@@ -211,8 +211,12 @@ export async function prepareAccountDeletion(userId: string): Promise<void> {
 export const accountDeletionHooks = {
   user: {
     delete: {
-      before: async (record: { id: string }) =>
-        prepareAccountDeletion(record.id),
+      before: async (record: { id: string }) => {
+        await prepareAccountDeletion(record.id);
+        // API keys use a polymorphic referenceId without a user foreign key.
+        // The installed plugin does not revoke them when its owner is deleted.
+        await getDb().delete(apikey).where(eq(apikey.referenceId, record.id));
+      },
       after: async (record: { id: string }) =>
         completeAccountDeletion(record.id),
     },

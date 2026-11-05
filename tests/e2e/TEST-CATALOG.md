@@ -588,3 +588,12 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Active subscriptions past a known period end, and trials past a known trial or period end, do not grant paid entitlement. The billing portal remains available.
 - A newer valid period restores entitlement; Lifetime and legacy records without end dates retain their existing behavior.
 - Creem stale or duplicate lifecycle events do not overwrite newer state. Cancellation is terminal, and events arriving before checkout still retry.
+
+## API keys after account deletion
+
+Self-service and administrator account deletion must remove the deleted user's
+API keys. The original key must fail verification through the installed
+`@better-auth/api-key` plugin, while another user's key remains valid. If resource
+cleanup fails before deletion, the account and key remain usable until a
+successful retry. The real Better Auth + SQLite integration cases live in
+`tests/unit/auth/account-deletion.test.ts` and run with `pnpm test`.
