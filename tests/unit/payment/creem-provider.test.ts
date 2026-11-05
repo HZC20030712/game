@@ -341,6 +341,8 @@ describe('Creem provider boundary', () => {
 
     expect(set).toHaveBeenCalledExactlyOnceWith({
       status,
+      priceId: 'PROD_monthly',
+      interval: 'month',
       providerEventAt: new Date(SUBSCRIPTION_TIMESTAMP),
       updatedAt: expect.any(Date),
     });
@@ -456,6 +458,75 @@ describe('Creem event ordering with persisted state', () => {
       expect((await row()).provider_event_at).toBe(
         Date.parse(SUBSCRIPTION_TIMESTAMP) + 5000
       );
+    } finally {
+      client.close();
+    }
+  });
+
+  test.each([
+    'subscription.update',
+    'subscription.paid',
+  ])('%s persists changed product and billing interval without stale rollback', async (eventType) => {
+    process.env.CREEM_API_KEY = 'key_test';
+    process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    const client = createClient({ url: ':memory:' });
+    try {
+      await client.executeMultiple(`CREATE TABLE payment (
+          id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
+          price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
+          trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
+          updated_at INTEGER, provider_event_at INTEGER
+        );
+        INSERT INTO payment (id,subscription_id,status,paid,price_id,interval) VALUES
+          ('payment_creem','sub_creem_buyer','active',1,'PROD_monthly','month'),
+          ('other_payment','sub_other','active',1,'PROD_monthly','month');
+        `);
+      const db = drizzle(client);
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      const send = async (offset: number, yearly: boolean) => {
+        const event = JSON.parse(createSubscriptionPayload(eventType));
+        event.created_at += offset;
+        event.object.product.id = yearly ? 'PROD_yearly' : 'PROD_monthly';
+        event.object.product.billing_period = yearly
+          ? 'every-year'
+          : 'every-month';
+        const body = JSON.stringify(event);
+        await new CreemProvider().handleWebhookEvent(
+          body,
+          createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex')
+        );
+      };
+      const row = async () =>
+        (
+          await client.execute(
+            "SELECT price_id,interval FROM payment WHERE id='payment_creem'"
+          )
+        ).rows[0];
+      await send(2000, true);
+      expect(await row()).toMatchObject({
+        price_id: 'PROD_yearly',
+        interval: 'year',
+      });
+      await send(1000, false);
+      expect(await row()).toMatchObject({
+        price_id: 'PROD_yearly',
+        interval: 'year',
+      });
+      await send(3000, false);
+      expect(await row()).toMatchObject({
+        price_id: 'PROD_monthly',
+        interval: 'month',
+      });
+      const other = (
+        await client.execute(
+          "SELECT price_id,interval FROM payment WHERE id='other_payment'"
+        )
+      ).rows[0];
+      expect(other).toMatchObject({
+        price_id: 'PROD_monthly',
+        interval: 'month',
+      });
     } finally {
       client.close();
     }

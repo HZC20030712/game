@@ -696,6 +696,10 @@ export class CreemProvider implements PaymentProvider {
       .update(payment)
       .set({
         ...changes,
+        priceId: event.object.product.id,
+        interval: this.mapBillingPeriodToInterval(
+          event.object.product.billingPeriod
+        ),
         providerEventAt: eventAt,
       })
       .where(

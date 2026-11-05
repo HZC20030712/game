@@ -194,6 +194,9 @@ handler. Each subscription row records the last accepted provider event time in
 this timestamp atomically. Stale events are acknowledged without changing state;
 a missing row still triggers a retry. At equal timestamps, suspension or scheduled
 cancellation takes precedence over activation. Canceled subscriptions are terminal.
+Accepted subscription snapshots also synchronize `priceId` and `interval` from
+the current Creem product, including plan changes and paid renewals. These fields
+use the same atomic event-ordering check as status and period dates.
 Existing rows start with no event timestamp and acquire one on the next accepted
 subscription event; this cannot reconstruct event history from before the migration.
 
