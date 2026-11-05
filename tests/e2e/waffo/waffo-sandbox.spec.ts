@@ -99,7 +99,13 @@ test.describe('Waffo sandbox payment', () => {
         state: 'visible',
         timeout: 30_000,
       });
-    expect(await cashierReady, 'Hosted payment connection is ready').toBe(true);
+    // Waffo also serves cashier-sandbox.waffo.com, which does not use this
+    // WebSocket transport. Only the checkout-sandbox variant emits the signal.
+    if (new URL(page.url()).hostname === 'checkout-sandbox.waffo.com') {
+      expect(await cashierReady, 'Hosted payment connection is ready').toBe(
+        true
+      );
+    }
     if (await cardNumber.isVisible()) {
       // Hosted field updates can replace inputs; settle each blur before
       // filling the next value.
