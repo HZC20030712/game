@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { WaffoPancake } from '@waffo/pancake-ts';
-import { WAFFO_SUBSCRIPTION_QUERY } from '../../../src/payment/waffo-subscription';
+import { WAFFO_SUBSCRIPTION_QUERY } from '../../../src/payment/waffo-query';
 import {
   cleanupE2EUsers,
   loginByForm,

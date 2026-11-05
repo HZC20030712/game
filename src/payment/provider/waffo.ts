@@ -28,7 +28,7 @@ import type {
 } from '../types';
 import { PaymentScenes, PaymentTypes, PlanIntervals } from '../types';
 import { logOperationalEvent } from '@/lib/observability';
-import { WAFFO_SUBSCRIPTION_QUERY } from '@/payment/waffo-subscription';
+import { WAFFO_SUBSCRIPTION_QUERY } from '@/payment/waffo-query';
 
 const WAFFO_CUSTOMER_PORTAL_URL =
   'https://pancake.waffo.ai/consumer/portal/login';
