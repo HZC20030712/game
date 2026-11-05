@@ -1,3 +1,5 @@
+import { env } from 'cloudflare:workers';
+import { createRuntimeConfigReporter } from '@/env/runtime-config';
 import { withResponseSecurityHeaders } from '@/lib/response-headers';
 // DO NOT DELETE THIS FILE!!!
 // This file is a good smoke test to make sure the custom server entry is working
@@ -46,8 +48,18 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
+const reportRuntimeConfig = createRuntimeConfigReporter((issues) => {
+  logOperationalEvent.warn('Runtime configuration issues:', issues);
+});
+
 export default {
   async fetch(request: Request) {
+    // Local E2E intentionally substitutes mail and disables external services.
+    if (!(import.meta.env.DEV && import.meta.env.MODE === 'e2e')) {
+      reportRuntimeConfig(websiteConfig, process.env, env, {
+        production: import.meta.env.PROD,
+      });
+    }
     const origin = request.headers.get('Origin');
 
     // Preflight from the extension: answer directly, don't hit the app handler.

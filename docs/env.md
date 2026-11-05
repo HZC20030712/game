@@ -142,6 +142,42 @@ Read at **Worker request time**. Used for secrets, API keys, and server-only con
 | **AI** | | | |
 | `FAL_KEY` | fal.ai API key | No | [AI](../src/api/ai.ts); required for image generation/edit via fal.ai |
 
+### Runtime configuration diagnostics
+
+On the first application request in each Worker isolate, `src/server.ts` uses
+`src/env/runtime-config.ts` to check the actual runtime secrets and bindings.
+The check reports missing fields, unsupported providers, and known default auth
+secrets without printing configuration values. It runs once per isolate, not on
+every request; it does not run while Vite loads the build configuration.
+
+Only enabled modules and their selected provider are checked:
+
+- Auth: in production, require a non-empty, non-placeholder `BETTER_AUTH_SECRET`;
+  when Google login is enabled, require `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Mail: require `mail.fromEmail` and the selected Resend or Cloudflare credentials.
+- Newsletter: require only the selected Resend, Beehiiv, or MailCheap credentials.
+- Notifications: require only the selected Discord or Feishu webhook URL.
+- Payment: require only the selected Stripe, Creem, or Waffo runtime credentials.
+- Storage/cache: require `BUCKET` for enabled R2 and `CACHE` for enabled KV.
+- Database: require the application's `DB` binding.
+
+Empty and whitespace-only values count as missing. Shared credentials are checked
+for each enabled consumer: disabling Mail does not remove the Resend key requirement
+when Resend Newsletter is enabled. AI credentials and the optional browser-extension
+Google client ID are not promoted to whole-application requirements.
+
+These are **non-blocking diagnostics**, not a deployment gate or a remote credential
+validity test. Existing provider initialization and API checks still enforce their
+requirements when used. Notification delivery remains best effort, and missing KV
+continues to degrade to cache misses. This avoids making optional-service failures
+prevent unrelated pages or payments from working. Google configuration diagnostics
+do not introduce a new client-side capability endpoint or change the existing login
+button policy.
+
+Local `DEV && MODE === 'e2e'` skips this aggregate diagnostic because E2E substitutes
+mail and intentionally disables external services. Ordinary development still reports
+missing enabled-service configuration. Production mode does not use that exemption.
+
 ### Tooling-only variables
 
 These are read by CLI tools and scripts, not by the Worker.
