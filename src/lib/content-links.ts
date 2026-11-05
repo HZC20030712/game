@@ -2,14 +2,8 @@ import { baseLocale, locales, localizeHref, type Locale } from '@/lib/locale';
 
 // Only the filenames are needed in navigation. Keep Markdown bodies out of the
 // shared client bundle that renders the footer on every public page.
-const pageFiles = import.meta.glob('../../content/pages/*.md', {
-  query: '?raw',
-  import: 'default',
-});
-const blogFiles = import.meta.glob('../../content/blog/*.md', {
-  query: '?raw',
-  import: 'default',
-});
+const pageFiles = Object.keys(import.meta.glob('../../content/pages/*.md'));
+const blogFiles = Object.keys(import.meta.glob('../../content/blog/*.md'));
 
 export function getAvailableLocales(path: string): Locale[] | undefined {
   const legalSlug = path.match(/^\/(privacy|terms|cookie)$/)?.[1];
@@ -21,7 +15,7 @@ export function getAvailableLocales(path: string): Locale[] | undefined {
   const files = legalSlug ? pageFiles : blogFiles;
   return locales.filter((locale) => {
     const suffix = locale === baseLocale ? '' : `.${locale}`;
-    return `${prefix}/${slug}${suffix}.md` in files;
+    return files.includes(`${prefix}/${slug}${suffix}.md`);
   });
 }
 

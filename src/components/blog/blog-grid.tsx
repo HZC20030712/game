@@ -1,7 +1,7 @@
 import { m } from '@/locale/paraglide/messages';
-import type { BlogPost } from '@/lib/blog';
+import type { BlogSummary } from '@/lib/blog';
 import { BlogCard } from './blog-card';
-export function BlogGrid({ posts }: { posts: BlogPost[] }) {
+export function BlogGrid({ posts }: { posts: BlogSummary[] }) {
   if (posts.length === 0) {
     return (
       <div className="py-12 text-center text-muted-foreground">

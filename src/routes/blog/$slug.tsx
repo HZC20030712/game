@@ -4,11 +4,10 @@ import Container from '@/components/layout/container';
 import { Markdown } from '@/components/markdown/markdown';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { getPostBySlug, getPostLocales } from '@/lib/blog';
-import { renderMarkdown } from '@/lib/markdown';
+import { getBlogPost } from '@/api/content';
 import { websiteConfig } from '@/config/website';
 import { getCanonicalUrlForLocale, getImageUrl } from '@/lib/urls';
-import { localeConfig } from '@/lib/locale';
+import { getLocale, localeConfig } from '@/lib/locale';
 import {
   jsonLdScript,
   organizationStructuredData,
@@ -19,10 +18,11 @@ import { formatDate } from '@/lib/formatter';
 
 export const Route = createFileRoute('/blog/$slug')({
   loader: async ({ params }) => {
-    const post = getPostBySlug(params.slug);
+    const post = await getBlogPost({
+      data: { slug: params.slug, locale: getLocale() },
+    });
     if (!post) throw notFound();
-    const markdown = await renderMarkdown(post.content);
-    return { ...post, markdown };
+    return post;
   },
   head: ({ loaderData, params }) => {
     const post = loaderData;
@@ -39,7 +39,7 @@ export const Route = createFileRoute('/blog/$slug')({
       image,
       type: 'article',
       canonicalLocale: post.locale,
-      alternateLocales: getPostLocales(params.slug),
+      alternateLocales: post.alternateLocales,
     });
     const articleJsonLd = {
       '@context': 'https://schema.org',

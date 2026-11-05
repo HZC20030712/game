@@ -31,6 +31,27 @@ when adjusting limits. Results and the counted asset filenames are written to
 `.output/analyze/route-budgets.json`. Always rebuild after source, dependency or
 build-configuration changes; this command does not detect stale build output.
 
+## Content compilation and delivery
+
+Content Collections compiles blog posts, legal pages, and changelog releases to
+HTML during `pnpm content:build` and Vite builds. Development content watching
+uses the same transforms. The renderer in `scripts/lib/markdown.ts` preserves
+GFM, heading anchors, and raw HTML from trusted repository content. Do not use
+this trusted-content pipeline for untrusted user submissions.
+
+Generated documents contain compiled HTML rather than the source Markdown.
+Server-only collection helpers are consumed by the GET server functions in
+`src/api/content.ts`: blog lists return paginated summaries, details return one
+document and its available locales, and the changelog returns published releases
+for the requested locale. Route loaders pass the locale explicitly. Initial SSR
+and subsequent client navigation use the same queries; no Markdown parser runs
+in the Worker or browser. Navigation uses a filename-only glob so it does not
+emit raw Markdown chunks.
+
+When changing this boundary, verify both the client module graph and responses.
+Bundle budgets do not measure HTML or server-function payloads. The browser still
+receives the compiled HTML needed to display the selected content.
+
 ## Measurement
 
 Vite emits `dist/client/.vite/manifest.json`. Each configured route counts:

@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only';
 import { allPages } from 'content-collections';
 import type { Page } from 'content-collections';
 import { baseLocale, getLocale, type Locale } from '@/lib/locale';

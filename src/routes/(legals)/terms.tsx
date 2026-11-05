@@ -1,36 +1,38 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import Container from '@/components/layout/container';
 import { MarkdownPage } from '@/components/page/markdown-page';
-import { getPageBySlug, getPageLocales } from '@/lib/pages';
-import { renderMarkdown } from '@/lib/markdown';
+import { getLegalPage } from '@/api/content';
+import { getLocale } from '@/lib/locale';
 import { websiteConfig } from '@/config/website';
 import { seo } from '@/lib/seo';
 
 export const Route = createFileRoute('/(legals)/terms')({
   loader: async () => {
-    const page = getPageBySlug('terms');
+    const page = await getLegalPage({
+      data: { slug: 'terms', locale: getLocale() },
+    });
     if (!page) throw notFound();
-    return { page, markdown: await renderMarkdown(page.content) };
+    return page;
   },
   head: ({ loaderData }) => {
-    const p = loaderData?.page;
+    const p = loaderData;
     if (!p) return {};
     return seo('/terms', {
       title: `${p.title} | ${websiteConfig.metadata?.name}`,
       description: p.description,
       canonicalLocale: p.locale,
-      alternateLocales: getPageLocales('terms'),
+      alternateLocales: p.alternateLocales,
     });
   },
   component: TermsPage,
 });
 
 function TermsPage() {
-  const { page, markdown } = Route.useLoaderData();
+  const page = Route.useLoaderData();
   if (!page) throw notFound();
   return (
     <Container className="py-16 px-4">
-      <MarkdownPage page={page} markdown={markdown} />
+      <MarkdownPage page={page} />
     </Container>
   );
 }

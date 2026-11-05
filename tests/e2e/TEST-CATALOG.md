@@ -563,3 +563,9 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 - Verify HTML and API responses provide `nosniff`, `strict-origin-when-cross-origin`, and same-origin framing protection while preserving their status and body.
 - Verify redirects also carry the default security headers.
 - Preserve extension CORS headers and preflight behavior when adding the defaults.
+
+## Precompiled content delivery
+
+- Blog lists deliver only the requested locale's page of summaries; detail navigation retrieves the selected article's compiled HTML.
+- Blog articles, published changelog releases, and legal pages preserve direct loading, client navigation, locale selection, and existing missing-translation redirects.
+- Content responses omit source Markdown and unrelated documents; Markdown parsing runs during content generation rather than route loading.

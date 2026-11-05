@@ -3,7 +3,7 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import Container from '@/components/layout/container';
 import { BlogGrid } from '@/components/blog/blog-grid';
 import { BlogPagination } from '@/components/blog/blog-pagination';
-import { getPaginatedPosts } from '@/lib/blog';
+import { getBlogPage } from '@/api/content';
 import { websiteConfig } from '@/config/website';
 import { jsonLdScript, pageStructuredData } from '@/lib/structured-data';
 import { seo } from '@/lib/seo';
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/blog/')({
   }),
   loader: ({ location }) => {
     const page = Number(new URLSearchParams(location.search).get('page')) || 1;
-    return getPaginatedPosts(page);
+    return getBlogPage({ data: { page, locale: getLocale() } });
   },
   head: ({ loaderData }) => {
     const path = '/blog';

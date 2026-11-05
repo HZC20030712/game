@@ -1,4 +1,4 @@
-import type { BlogPost } from '@/lib/blog';
+import type { BlogSummary } from '@/lib/blog';
 import { Link } from '@tanstack/react-router';
 import { formatDate } from '@/lib/formatter';
 import { getContentHref } from '@/lib/content-links';
@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 
-export function BlogCard({ post }: { post: BlogPost }) {
+export function BlogCard({ post }: { post: BlogSummary }) {
   const { slug } = post;
 
   const card = (
