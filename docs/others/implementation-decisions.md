@@ -1,47 +1,51 @@
-# 已确认的实现决策
+# Accepted Implementation Decisions
 
-本文件记录维护者在代码审计中明确确认的范围与取舍。后续 agent 在提出优化、修复或重构前应先阅读，避免把已接受的行为重复当作待修复问题。
+This document records the scope and tradeoffs explicitly accepted by the maintainer during the code audit. Agents should read it before proposing optimizations, fixes, or refactors, so accepted behavior is not repeatedly reported as a defect to fix.
 
-这些决定只适用于下述具体范围，不代表同模块的其他缺陷无需修复。需求、部署方式或业务约束变化时，可以说明变化并重新讨论；在维护者重新决定之前，保持现有策略。
+These decisions apply only to the specific areas below. They do not exempt other defects in the same modules from being fixed. If requirements, deployment conditions, or business constraints change, explain what changed and revisit the decision with the maintainer. Until then, preserve the existing policy.
 
-确认日期：2026-11-04。
+Confirmed on: 2026-11-04.
 
-## 不支持存量支付 Provider 迁移
+Historical context: [2026-11-03 audit](../archive/project-audit-2026-11-03.md).
+The archived report describes its original baseline; the decisions below govern
+which recommendations remain in scope.
 
-维护者决定：**“不考虑 payment provider 迁移。”**
+## No migration of existing customers or subscriptions between payment providers
 
-- 当前通过配置选择一个支付 Provider，不实现已有客户和订阅在不同 Provider 之间迁移。
-- 保留 `payment` 不带 Provider 字段、`user` 使用单个 `customerId` 的当前模型。
-- 不为迁移增加数据库字段、兼容层、自动映射或批量迁移流程。
-- 切换配置不代表迁移了外部客户或存量订阅。若以后要运营已有订阅并迁移 Provider，应作为新的业务需求讨论。
-- 此决定不影响修复当前 Provider 的欠费恢复入口、webhook 幂等处理或构建配置缺失。
+Maintainer decision, translated: **"Payment provider migration is out of scope."**
 
-## 保留现有会话 Cookie 缓存策略
+- The current configuration selects one payment provider. Migration of existing customers and subscriptions between providers is not implemented.
+- Keep the current model: `payment` has no provider field, and `user` has a single `customerId`.
+- Do not add database fields, compatibility layers, automatic mappings, or bulk migration workflows for provider migration.
+- Changing the provider configuration does not migrate external customers or existing subscriptions. Supporting a provider migration while operating existing subscriptions would be a new business requirement.
+- This decision does not prevent fixes to overdue subscription recovery, webhook idempotency, or missing build configuration for the selected provider.
 
-审计发现：会话 Cookie 缓存为一小时，部分自定义管理员 API 和文件接口读取缓存会话；封禁、撤销会话或降权后，旧 Cookie 可能延迟反映状态变化。
+## Preserve the existing session cookie cache policy
 
-维护者对此项的决定：**“忽略这个问题。”**
+Audit finding: session cookies are cached for one hour, and some custom admin APIs and file endpoints read cached sessions. After a ban, session revocation, or role downgrade, an old cookie may continue to reflect the previous state for a period of time.
 
-- 本轮不为此项禁用敏感接口的 Cookie cache，也不新增统一的实时会话/用户状态查询层。
-- 本轮不补这项策略变更对应的旧 Cookie 回归测试。
-- 此决定针对上述状态生效延迟，不取消已有的身份、角色、文件所有权检查，也不要求移除其他流程已经存在的数据库校验。
-- 管理员封禁/解封操作返回错误却提示成功，是独立缺陷，仍需修复。
+Maintainer decision, translated: **"Ignore this issue."**
 
-## AI 调用保持公开 Demo 设计
+- Do not disable the cookie cache on sensitive endpoints or introduce a shared layer for querying current session and user state as part of this audit.
+- Do not add old-cookie regression tests for that proposed policy change in this round.
+- This decision concerns the delay in applying those state changes. It does not remove existing authentication, role, or file ownership checks, and it does not require removing database checks already used by other flows.
+- Reporting success when an admin ban or unban operation returns an error is a separate defect and remains in scope for repair.
 
-审计建议为图片、语音、文本等付费 AI 调用增加身份、权益、原子额度预扣、并发限制、IP/用户限流与总预算。
+## Keep AI calls available as a public demo
 
-维护者决定：**“忽略这个问题，这个是设计如此。”**
+The audit proposed authentication, entitlement checks, atomic quota reservation, concurrency limits, IP/user rate limits, and an overall budget for paid AI calls such as image, speech, and text generation.
 
-- 当前 AI 功能保留公开 Demo 的调用方式，不因本轮审计增加登录或付费门槛。
-- 本轮不引入额度账本、预扣/结算机制、限流、并发配额或总预算系统。
-- 服务凭据启用后，公开请求可以产生外部服务费用；当前设计不提供应用层额度边界。
-- 如以后将 Demo 改为商业计费功能或需要费用上限，再单独定义产品需求。不要把当前开放行为重复列为待修复项。
+Maintainer decision, translated: **"Ignore this issue; this behavior is intentional."**
 
-## Bundle 分析和体积预算保持手动执行
+- Keep the current AI features available as a public demo. Do not add login or payment requirements as part of this audit.
+- Do not introduce quota ledgers, reservation/settlement mechanisms, rate limiting, concurrency quotas, or an overall budget system in this round.
+- Once service credentials are configured, public requests can incur external service charges. The current design does not enforce application-level usage quotas.
+- If the demo later becomes a commercial metered feature or requires spending limits, define those product requirements separately. Do not repeatedly report its current public access as a defect to fix.
 
-维护者已确认：体积分析和路由预算用于有需要时手动检查。
+## Keep bundle analysis and size budgets manual
 
-- 普通 `pnpm build`、`pnpm check` 和部署工作流不运行 bundle budget。
-- 保留独立的分析和预算命令供维护者主动执行。
-- 此限制只针对 bundle 体积预算，不阻止生产构建验证已启用支付 Provider 的必需商品/价格配置。
+The maintainer has confirmed that bundle analysis and route size budgets are checks to run manually when needed.
+
+- Normal `pnpm build`, `pnpm check`, and deployment workflows must not run bundle budget checks.
+- Keep separate analysis and budget commands for the maintainer to run explicitly.
+- This restriction applies only to bundle size budgets. It does not prevent production builds from validating required product/price configuration for the enabled payment provider.
