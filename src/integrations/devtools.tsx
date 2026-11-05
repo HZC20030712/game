@@ -5,7 +5,8 @@ import TanStackQueryDevtools from '@/integrations/tanstack-query/devtools';
 
 /**
  * Dev-only tools: TanStack devtools + Tailwind breakpoint indicator.
- * Lazy-loaded in __root.tsx so none of this ships in production.
+ * Optional template entry; not mounted by default.
+ * If enabled, lazy-load it behind import.meta.env.DEV in the root layout.
  */
 export default function DevTools() {
   return (

@@ -40,7 +40,7 @@ async function withUserLock<T>(userId: string, operation: () => Promise<T>) {
   }
 }
 
-export async function isAccountDeleting(userId: string): Promise<boolean> {
+async function isAccountDeleting(userId: string): Promise<boolean> {
   const [record] = await getDb()
     .select({ userId: accountDeletion.userId })
     .from(accountDeletion)
@@ -237,7 +237,7 @@ export const accountDeletionHooks = {
   },
 };
 
-export async function completeAccountDeletion(userId: string): Promise<void> {
+async function completeAccountDeletion(userId: string): Promise<void> {
   await getDb()
     .update(accountDeletion)
     .set({

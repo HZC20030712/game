@@ -13,7 +13,7 @@ type RuntimeConfig = Partial<Record<ProviderModule, ProviderConfig>> & {
   mail?: ProviderConfig & { fromEmail?: string };
 };
 
-export type RuntimeConfigIssue = {
+type RuntimeConfigIssue = {
   module: ProviderModule | 'auth' | 'db';
   field: string;
   code: 'missing' | 'unsupported_provider' | 'default_secret';

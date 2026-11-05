@@ -28,7 +28,7 @@ import type {
 import { PaymentScenes, PaymentTypes, PlanIntervals } from '../types';
 import { logOperationalEvent } from '@/lib/observability';
 
-export const WAFFO_CUSTOMER_PORTAL_URL =
+const WAFFO_CUSTOMER_PORTAL_URL =
   'https://pancake.waffo.ai/consumer/portal/login';
 
 type WaffoEvent = WebhookEvent<WebhookEventData>;

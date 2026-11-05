@@ -13,7 +13,7 @@ type GoogleTokenHandlersOptions = {
   getExtensionUserInfo: (accessToken: string) => Promise<GoogleUserInfo>;
 };
 
-export const isGoogleIdToken = (token: string) => token.split('.').length === 3;
+const isGoogleIdToken = (token: string) => token.split('.').length === 3;
 
 /**
  * Google browser extensions receive opaque OAuth access tokens, while Better

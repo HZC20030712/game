@@ -5,7 +5,7 @@ import { baseLocale, locales, localizeHref, type Locale } from '@/lib/locale';
 const pageFiles = Object.keys(import.meta.glob('../../content/pages/*.md'));
 const blogFiles = Object.keys(import.meta.glob('../../content/blog/*.md'));
 
-export function getAvailableLocales(path: string): Locale[] | undefined {
+function getAvailableLocales(path: string): Locale[] | undefined {
   const legalSlug = path.match(/^\/(privacy|terms|cookie)$/)?.[1];
   const blogSlug = path.match(/^\/blog\/([^/]+)$/)?.[1];
   const slug = legalSlug ?? blogSlug;

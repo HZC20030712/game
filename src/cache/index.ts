@@ -25,6 +25,7 @@ function createProvider(): CacheProvider | null {
   return factory();
 }
 
+/** @public Template provider access; see docs/cache.md. */
 export function getCacheProvider(): CacheProvider | null {
   if (!cacheProvider) cacheProvider = createProvider();
   return cacheProvider;
@@ -67,6 +68,7 @@ export async function deleteCache(key: string): Promise<void> {
   }
 }
 
+/** @public Template bulk invalidation API; see docs/cache.md. */
 export async function deleteCacheByPrefix(prefix: string): Promise<void> {
   const provider = getCacheProvider();
   if (!provider) return;
