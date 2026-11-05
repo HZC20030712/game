@@ -250,10 +250,45 @@ Keep `WAFFO_PRIVATE_KEY` server-only. For a PEM value in a Worker secret or loca
 - **No `user.customerId`**: Waffo has no per-merchant customer entity, so unlike Stripe and Creem, this provider never writes `user.customerId`. The `payment.customerId` column stores the buyer identity for auditability: `merchantProvidedBuyerIdentity` from the webhook, falling back to the userId. At checkout the buyer identity is the userId (or the customer email if no userId is present). Any admin feature that assumes `user.customerId` is populated will silently no-op under Waffo.
 - **Shared consumer portal**: `createCustomerPortal()` always returns the same `https://pancake.waffo.ai/consumer/portal/login` URL — no per-customer session is created. The provider declares `requiresCustomerId = false` so `src/api/payment.ts` skips the customerId guard for Waffo.
 - **`sessionId` semantics**: Waffo does not return its `CHK_*` checkout session ID in webhook payloads. The server-generated `paymentReference` is therefore sent as `orderMerchantExternalId`, inherited by webhook events, and stored in `payment.sessionId`. Post-checkout redirects use `/settings/payment?checkout_id=<reference>` and poll that exact row.
-- **Subscription periods**: `subscription.activated` stores the first period. `subscription.renewed` advances the current period, and `subscription.recovered` restores an active subscription after a successful retry. The shared payment row intentionally stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
-- **Plan changes**: `subscription.plan_changed` reads the new price from product metadata before falling back to the order metadata, which can still contain the original checkout price.
+- **Subscription periods**: Activation and lifecycle updates query the current subscription order through the SDK's GraphQL API. The shared payment row stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
+- **Plan changes**: The queried `subscriptionProduct.id` and `billingPeriod` determine the current price and interval. Neither checkout metadata nor a delayed event's product metadata can roll the plan back.
 - **Refund policy**: Any successful `refund.succeeded` event revokes access (`paid = false`). This is stricter than Stripe, which only revokes on a full refund; Creem refunds are not handled at all. The Waffo payload has no partial-vs-full marker, so partial refunds intended to preserve access must be handled manually.
 - **Trials**: No plan in `src/config/payment.ts` sets `trialPeriodDays`, so the provider leaves `withTrial` unset and Waffo uses each product's own trial setting.
+
+### Waffo subscription synchronization
+
+Lifecycle events trigger `subscriptionOrder(id: ...)` queries through
+`client.graphql.query`. Status, periods, cancellation intent, and product come
+from that response. GraphQL errors (including errors alongside partial data),
+missing orders, unknown states, unsupported intervals, and invalid periods cause
+a retryable failure. The implementation uses fields documented by the installed
+SDK; its integration tests mock the remote service rather than claiming live
+sandbox schema verification.
+
+Each update reads the local row before querying Waffo, then updates only if its
+`updatedAt` revision still matches. Revisions advance by at least 1 ms. A conflict
+requires another local read and another provider query; three conflicts return a
+failure for webhook retry. Event timestamps and delivery order are not used as
+subscription versions. This protects against overlapping handlers; convergence
+also depends on the provider query exposing current state and successful retries.
+
+The signed `subscription.canceled` event atomically sets terminal cancellation,
+revokes access, and advances that same revision. Queried `canceled`, `expired`,
+and `closed` states also become terminal locally. Later lifecycle events cannot
+reactivate the same order ID. Late activation queries current state before
+insertion; duplicate insertion never overwrites an existing row.
+
+Refunds also advance the revision. Ordinary lifecycle updates preserve
+`paid = false`, so renewal, recovery, plan changes, and activation replay do not
+undo refund revocation. A successful refund in the queried payments revokes
+access even on late activation. This conservative policy keeps that order
+revoked until manually resolved; it does not automatically restore access for a
+later charge on the same refunded order.
+
+Missing local rows cause cancellation, lifecycle updates, and successful refunds
+to fail for retry, including a refund delivered before order creation. There is
+no persistent event inbox or tombstone: if provider retries are exhausted before
+the row exists, operators must replay the event after resolving the failure.
 
 ### Waffo webhook responses
 

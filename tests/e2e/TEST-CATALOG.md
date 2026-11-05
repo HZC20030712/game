@@ -412,7 +412,14 @@ uses an email magic-link flow and its renewal lifecycle is time-dependent.
 Run the focused suite with `pnpm e2e:waffo`. The unit boundary
 (`tests/unit/payment/waffo-provider.test.ts`) already runs in `pnpm test` and
 covers checkout mapping, order completion, subscription lifecycle changes,
-renewal period advancement, and refund handling.
+renewal period advancement, and refund handling. The signed-event SQLite suite
+(`tests/unit/payment/waffo-reconciliation.test.ts`) verifies current-state queries,
+concurrent updates, terminal cancellation, refund revocation, activation replay,
+and retry behavior for missing rows or invalid provider responses. A delayed
+renewal or plan-change event must leave Billing on the provider's current plan;
+a refunded order must remain without paid access after lifecycle replay. These
+concurrency scenarios run at the provider/database boundary; the hosted sandbox
+journey below continues to cover checkout and persisted billing outcomes.
 
 The Playwright journey registers and signs in, completes Waffo test checkout
 for the monthly, yearly and lifetime products, verifies the corresponding D1

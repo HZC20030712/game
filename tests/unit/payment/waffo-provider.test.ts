@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createCheckout: vi.fn(),
+  query: vi.fn(),
+  select: vi.fn(),
+  limit: vi.fn(),
   verifyWebhook: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
@@ -14,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@waffo/pancake-ts', () => ({
   WaffoPancake: class {
+    graphql = { query: mocks.query };
     checkout = {
       authenticated: {
         create: mocks.createCheckout,
@@ -53,6 +57,7 @@ vi.mock('@waffo/pancake-ts', () => ({
 
 vi.mock('@/db', () => ({
   getDb: () => ({
+    select: mocks.select,
     insert: mocks.insert,
     update: mocks.update,
   }),
@@ -88,6 +93,30 @@ describe('Waffo provider boundary', () => {
     mocks.set.mockReset();
     mocks.where.mockReset();
     mocks.returning.mockReset();
+    mocks.select.mockReturnValue({
+      from: () => ({ where: () => ({ limit: mocks.limit }) }),
+    });
+    mocks.limit.mockResolvedValue([
+      {
+        id: 'payment_123',
+        status: 'active',
+        paid: true,
+        updatedAt: new Date(1),
+      },
+    ]);
+    mocks.query.mockImplementation(async ({ variables }) => ({
+      data: {
+        subscriptionOrder: {
+          id: variables.id,
+          status: 'active',
+          billingPeriod: 'monthly',
+          currentPeriodStart: '2026-10-08',
+          currentPeriodEnd: '2026-11-08',
+          subscriptionProduct: { id: 'PROD_monthly' },
+          payments: [],
+        },
+      },
+    }));
     mocks.insert.mockReturnValue({ values: mocks.values });
     mocks.update.mockReturnValue({ set: mocks.set });
     mocks.set.mockReturnValue({ where: mocks.where });
@@ -220,6 +249,19 @@ describe('Waffo provider boundary', () => {
   });
 
   test('updates an existing subscription when Waffo reports cancellation at period end', async () => {
+    mocks.query.mockResolvedValue({
+      data: {
+        subscriptionOrder: {
+          id: 'ORD_subscription',
+          status: 'canceling',
+          billingPeriod: 'monthly',
+          currentPeriodStart: '2026-08-01',
+          currentPeriodEnd: '2026-09-01',
+          subscriptionProduct: { id: 'PROD_monthly' },
+          payments: [],
+        },
+      },
+    });
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_canceling',
       eventId: 'EVT_canceling',
@@ -332,9 +374,7 @@ describe('Waffo provider boundary', () => {
         currentPeriodEnd: '2026-11-08',
       },
     });
-    mocks.returning
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'payment_123' }]);
+    mocks.limit.mockResolvedValueOnce([]);
     const provider = new WaffoProvider();
 
     await expect(
@@ -350,7 +390,7 @@ describe('Waffo provider boundary', () => {
       )
     ).resolves.toBeUndefined();
 
-    expect(mocks.returning).toHaveBeenCalledTimes(2);
+    expect(mocks.returning).toHaveBeenCalledTimes(1);
   });
 
   test('restores lifecycle state on subscription.recovered', async () => {
@@ -413,7 +453,7 @@ describe('Waffo provider boundary', () => {
     );
 
     expect(mocks.set).toHaveBeenCalledWith(
-      expect.objectContaining({ paid: false, updatedAt: expect.any(Date) })
+      expect.objectContaining({ paid: false })
     );
   });
 
@@ -464,7 +504,20 @@ describe('Waffo provider boundary', () => {
     );
   });
 
-  test('syncs priceId and interval on subscription.plan_changed', async () => {
+  test('syncs current priceId and interval on subscription.plan_changed', async () => {
+    mocks.query.mockResolvedValue({
+      data: {
+        subscriptionOrder: {
+          id: 'ORD_sub_1',
+          status: 'active',
+          billingPeriod: 'yearly',
+          currentPeriodStart: '2026-10-08',
+          currentPeriodEnd: '2027-10-08',
+          subscriptionProduct: { id: 'PROD_yearly' },
+          payments: [],
+        },
+      },
+    });
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_updated',
       eventId: 'EVT_updated',
@@ -480,7 +533,7 @@ describe('Waffo provider boundary', () => {
         orderStatus: 'active',
         billingPeriod: 'yearly',
         orderMetadata: { priceId: 'PROD_monthly' },
-        productMetadata: { priceId: 'PROD_yearly' },
+        productMetadata: { priceId: 'PROD_obsolete' },
       },
     });
 
@@ -491,8 +544,7 @@ describe('Waffo provider boundary', () => {
 
     expect(mocks.set).toHaveBeenCalledWith(
       expect.objectContaining({
-        // Waffo keeps the original checkout metadata on the order, so the
-        // current product metadata must win after a plan change.
+        // Both event metadata fields may be obsolete. Use the queried product.
         priceId: 'PROD_yearly',
         interval: 'year',
         status: 'active',
@@ -561,7 +613,7 @@ describe('Waffo provider boundary', () => {
     );
   });
 
-  test('ignores subscription events that are missing userId or priceId', async () => {
+  test('retries subscription activation missing its user identity', async () => {
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_missing',
       eventId: 'EVT_missing',
@@ -579,10 +631,12 @@ describe('Waffo provider boundary', () => {
       },
     });
 
-    await new WaffoProvider().handleWebhookEvent(
-      '{"eventType":"subscription.activated"}',
-      'signed'
-    );
+    await expect(
+      new WaffoProvider().handleWebhookEvent(
+        '{"eventType":"subscription.activated"}',
+        'signed'
+      )
+    ).rejects.toThrow('Failed to handle Waffo webhook event');
 
     expect(mocks.insert).not.toHaveBeenCalled();
   });
