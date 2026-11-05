@@ -52,6 +52,12 @@ export async function expectHealthyPage(
 
   if (options.expectedPath) {
     await expect(page).toHaveURL(options.expectedPath);
+  } else {
+    const expected =
+      new URL(path, page.url()).pathname.replace(/\/$/, '') || '/';
+    await expect
+      .poll(() => new URL(page.url()).pathname.replace(/\/$/, '') || '/')
+      .toBe(expected);
   }
 
   await page.waitForTimeout(100);

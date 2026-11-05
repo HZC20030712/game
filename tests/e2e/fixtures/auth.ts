@@ -60,6 +60,25 @@ export async function updateE2EUser(
   expect(response.ok(), await response.text()).toBeTruthy();
 }
 
+export async function getPasswordResetEmail(
+  request: APIRequestContext,
+  email: string
+): Promise<string> {
+  let url: string | null = null;
+  await expect
+    .poll(async () => {
+      const response = await request.get('/api/e2e/users', {
+        headers: e2eHeaders,
+        params: { email, passwordResetEmail: 'true' },
+      });
+      expect(response.status()).toBe(200);
+      url = (await response.json()).url;
+      return typeof url === 'string' && url.length > 0;
+    })
+    .toBe(true);
+  return url!;
+}
+
 export async function loginByForm(page: Page, user: E2EUser) {
   await page.goto('/auth/login');
   await page.waitForLoadState('networkidle');

@@ -1,4 +1,4 @@
-import { getDeletionEmail, clearDeletionEmails } from '@/mail/e2e-inbox';
+import { getAuthEmail, clearAuthEmails } from '@/mail/e2e-inbox';
 import { createFileRoute } from '@tanstack/react-router';
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { getDb } from '@/db';
@@ -44,7 +44,10 @@ export const Route = createFileRoute('/api/e2e/users')({
           );
         }
         if (url.searchParams.get('deletionEmail') === 'true') {
-          return Response.json({ url: getDeletionEmail(email) });
+          return Response.json({ url: getAuthEmail('deleteAccount', email) });
+        }
+        if (url.searchParams.get('passwordResetEmail') === 'true') {
+          return Response.json({ url: getAuthEmail('forgotPassword', email) });
         }
         const paidOnly = url.searchParams.get('paid') === 'true';
 
@@ -240,7 +243,7 @@ export const Route = createFileRoute('/api/e2e/users')({
       DELETE: async ({ request }) => {
         const accessError = assertE2EAccess(request);
         if (accessError) return accessError;
-        clearDeletionEmails();
+        clearAuthEmails();
 
         const db = getDb();
         const rows = await db

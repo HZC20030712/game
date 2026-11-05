@@ -115,6 +115,48 @@ describe('auth mail through installed auth endpoints', () => {
     expect(failed.headers.get('set-cookie')).toBeNull();
   });
 
+  it.each([
+    '',
+    '/zh',
+  ])('resets credentials once through the real email callback (%s)', async (prefix) => {
+    const { sender, post, account, handler } = setup();
+    expect((await post('sign-up/email', account)).status).toBe(200);
+    const verificationLink = sender.mock.calls.at(-1)![0].context.url as string;
+    expect((await handler(new Request(verificationLink))).status).toBe(302);
+    const requested = await post('request-password-reset', {
+      email: account.email,
+      redirectTo: `${prefix}/auth/reset-password`,
+    });
+    expect(requested.status).toBe(200);
+    const email = sender.mock.calls.at(-1)![0];
+    expect(email.template).toBe('forgotPassword');
+    const callback = await handler(new Request(email.context.url));
+    expect(callback.status).toBe(302);
+    const location = new URL(callback.headers.get('location')!);
+    expect(location.pathname).toBe(`${prefix}/auth/reset-password`);
+    const token = location.searchParams.get('token');
+    expect(token).toBeTruthy();
+    const newPassword = 'RecoveredPassword123456!';
+    expect((await post('reset-password', { token, newPassword })).status).toBe(
+      200
+    );
+    expect((await post('sign-in/email', account)).status).toBe(401);
+    expect(
+      (await post('sign-in/email', { ...account, password: newPassword }))
+        .status
+    ).toBe(200);
+    const replay = await post('reset-password', {
+      token,
+      newPassword: 'ReplayedPassword123456!',
+    });
+    expect(replay.status).toBe(400);
+    expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+    expect(
+      (await post('sign-in/email', { ...account, password: newPassword }))
+        .status
+    ).toBe(200);
+  });
+
   it('retains an unverified account after persistent signup failure and accepts a later verification link', async () => {
     const { sender, post, account, handler } = setup();
     sender.mockResolvedValue({ success: false });

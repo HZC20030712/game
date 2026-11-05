@@ -87,7 +87,11 @@ test.describe('public page smoke coverage', () => {
     expect(nestedButtonErrors).toEqual([]);
 
     await mobileNavigation.getByTestId('mobile-nav-login-trigger').click();
-    await expect(page).toHaveURL(/\/auth\/login\/?$/);
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/auth/login' &&
+        url.searchParams.get('callbackUrl') === '/dashboard'
+    );
   });
 
   test('health check responds with pong', async ({ request }) => {

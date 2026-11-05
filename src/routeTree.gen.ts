@@ -50,6 +50,7 @@ import { Route as SettingsPaymentRouteImport } from './routes/settings/payment'
 import { Route as SettingsProfileRouteImport } from './routes/settings/profile'
 import { Route as SettingsSecurityRouteImport } from './routes/settings/security'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiE2eServicesRouteImport } from './routes/api/e2e/services'
 import { Route as ApiE2eUsersRouteImport } from './routes/api/e2e/users'
 import { Route as ApiStorageFileRouteImport } from './routes/api/storage/file'
 import { Route as ApiWebhooksCreemRouteImport } from './routes/api/webhooks/creem'
@@ -262,6 +263,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiE2eServicesRoute = ApiE2eServicesRouteImport.update({
+  id: '/api/e2e/services',
+  path: '/api/e2e/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiE2eUsersRoute = ApiE2eUsersRouteImport.update({
   id: '/api/e2e/users',
   path: '/api/e2e/users',
@@ -335,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/': typeof DashboardIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/e2e/services': typeof ApiE2eServicesRoute
   '/api/e2e/users': typeof ApiE2eUsersRoute
   '/api/storage/file': typeof ApiStorageFileRoute
   '/api/webhooks/creem': typeof ApiWebhooksCreemRoute
@@ -381,6 +388,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/e2e/services': typeof ApiE2eServicesRoute
   '/api/e2e/users': typeof ApiE2eUsersRoute
   '/api/storage/file': typeof ApiStorageFileRoute
   '/api/webhooks/creem': typeof ApiWebhooksCreemRoute
@@ -431,6 +439,7 @@ export interface FileRoutesById {
   '/dashboard/': typeof DashboardIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/e2e/services': typeof ApiE2eServicesRoute
   '/api/e2e/users': typeof ApiE2eUsersRoute
   '/api/storage/file': typeof ApiStorageFileRoute
   '/api/webhooks/creem': typeof ApiWebhooksCreemRoute
@@ -482,6 +491,7 @@ export interface FileRouteTypes {
     | '/dashboard/'
     | '/settings/'
     | '/api/auth/$'
+    | '/api/e2e/services'
     | '/api/e2e/users'
     | '/api/storage/file'
     | '/api/webhooks/creem'
@@ -528,6 +538,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/settings'
     | '/api/auth/$'
+    | '/api/e2e/services'
     | '/api/e2e/users'
     | '/api/storage/file'
     | '/api/webhooks/creem'
@@ -577,6 +588,7 @@ export interface FileRouteTypes {
     | '/dashboard/'
     | '/settings/'
     | '/api/auth/$'
+    | '/api/e2e/services'
     | '/api/e2e/users'
     | '/api/storage/file'
     | '/api/webhooks/creem'
@@ -611,6 +623,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   BlogIndexRoute: typeof BlogIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiE2eServicesRoute: typeof ApiE2eServicesRoute
   ApiE2eUsersRoute: typeof ApiE2eUsersRoute
   ApiStorageFileRoute: typeof ApiStorageFileRoute
   ApiWebhooksCreemRoute: typeof ApiWebhooksCreemRoute
@@ -908,6 +921,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/e2e/services': {
+      id: '/api/e2e/services'
+      path: '/api/e2e/services'
+      fullPath: '/api/e2e/services'
+      preLoaderRoute: typeof ApiE2eServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/e2e/users': {
       id: '/api/e2e/users'
       path: '/api/e2e/users'
@@ -1047,6 +1067,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   BlogIndexRoute: BlogIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiE2eServicesRoute: ApiE2eServicesRoute,
   ApiE2eUsersRoute: ApiE2eUsersRoute,
   ApiStorageFileRoute: ApiStorageFileRoute,
   ApiWebhooksCreemRoute: ApiWebhooksCreemRoute,

@@ -276,7 +276,8 @@ Verifies the built Worker rather than the Vite development server.
 
 | # | Test name | Flow |
 |---|---|---|
-| 1 | Production Worker serves SSR and API responses | Build the app, start Cloudflare Vite preview, render and hydrate representative public routes, verify guest auth redirect and `/api/ping`, and confirm the E2E helper returns 404. |
+| 1 | Production Worker serves SSR and API responses | Build the app, start Cloudflare Vite preview, verify representative public route destinations, guest auth redirect and `/api/ping`, and confirm both E2E helpers return 404. |
+| 2 | Built client hydrates and persists authenticated changes | Change the pricing interval, sign in with an isolated local D1 credential fixture, save a new display name, reload, and verify the persisted value without browser errors. |
 
 ## 9. Router Boundaries
 
@@ -290,14 +291,14 @@ Verifies TanStack Router error handling at the HTTP and rendered UI boundaries.
 | 2 | Loader notFound renders root boundary | Open `/test-404`, verify HTTP 404 and the root not-found UI. |
 | 3 | Loader error renders catch boundary | Open `/test-error` and verify the HTTP 500 catch boundary is rendered. |
 
-## Deferred Coverage
+## External Integration Boundaries
 
-These flows should be added after their dependencies are made deterministic:
-
-| Area | Reason |
-|---|---|
-| Transactional email | Requires a fake mail provider or captured verification links. |
-| AI tools | Requires provider mocks or stable fake responses to avoid cost and flake. |
+Transactional mail has deterministic captured-link auth journeys, real template
+rendering, and installed Resend SDK/Cloudflare Email HTTP contract tests. AI has
+browser recovery tests and installed TanStack/fal plus Workers AI HTTP contracts.
+Neither establishes real mailbox delivery or paid-model availability/quality.
+See [Dependency upgrade verification](../../docs/others/dependency-upgrade-verification.md)
+for module coverage, runtime boundaries, and the manual upgrade checklist.
 
 ## Stripe Payment Coverage
 
@@ -518,6 +519,12 @@ At `/ai#web-search`, load one of three query presets or enter a query, select Ce
 
 ## Password reset search and hydration
 
+- In English and Chinese, submit forgot-password, retrieve the captured local
+  email, follow the real Better Auth callback, and reset with its generated token.
+- Reject token replay, reject the old password, accept the new password, and
+  verify the resulting session belongs to the original user.
+- The local inbox rejects missing/wrong secrets and non-E2E recipients.
+
 - Open the reset page directly in English and Chinese with a token: the server
   and hydrated client expose the password form without hydration errors.
 - Missing token or `error=invalid_token` prevents submitting a new password.
@@ -606,3 +613,33 @@ enum. This read-only case does not require a webhook tunnel. It protects the
 `String!` order argument and `refunded` status contract that differ from SDK
 examples and webhook payloads. Local signed-event tests cover all four query
 refund states (`none`, `pending`, `failed`, `refunded`).
+
+## Local service binding contracts
+
+`service-bindings.spec.ts` runs a fixed, secret-protected local Worker scenario:
+KV JSON round trips, prefix invalidation without removing unrelated keys, and R2
+pagination at two objects per page, object metadata/body reads, deletion and
+cleanup. Traversal must return every object exactly once without oversized pages.
+The probe accepts no caller-selected keys or operations and uses a unique
+`e2e-service-*` namespace. Its route returns 404 outside local E2E mode; the
+production Worker suite checks this with the correct secret as well.
+
+
+## Direct Worker authorization regressions
+
+- Obtain the real admin list server-function request from an authenticated page.
+  Replay it as a guest (401) and ordinary user (403); the admin request remains
+  successful. A non-admin ban attempt is rejected and the target still signs in.
+- Upload a private file and fetch its actual download URL as the owner, a guest,
+  and another authenticated user. Only the owner receives the stored content.
+  File deletion remains verified after the authorization checks.
+- Broad public/protected page smoke checks verify their expected final paths,
+  so an unintended redirect to a healthy login/home page cannot pass.
+
+## Service SDK upgrade contracts
+
+`pnpm test` runs the actual installed Resend/Beehiiv clients, React Email renderer,
+Paraglide request context, TanStack AI/fal adapter/client, and Better Auth plugins
+in the new focused suites. HTTP interception prevents real delivery or AI cost;
+it still exercises SDK request serialization, response decoding and errors.
+KV/R2 real-binding coverage complements their unit fault-injection tests.
