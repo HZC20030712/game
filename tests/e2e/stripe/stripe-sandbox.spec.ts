@@ -161,13 +161,24 @@ async function fillStripeCheckout(
   await page.waitForURL(/https:\/\/checkout\.stripe\.com\//, {
     timeout: 60_000,
   });
-  await page
-    .getByRole('textbox', { name: /card number/i })
+  const cardNumberInput = page.getByRole('textbox', { name: /card number/i });
+  // Stripe's button can have a zero-sized box with a clickable pseudo-element.
+  // Click its visible accordion container so normal pointer hit testing applies.
+  const cardMethod = page.getByTestId('card-accordion-item');
+  await cardNumberInput
+    .or(cardMethod)
+    .filter({ visible: true })
+    .first()
     .waitFor({ state: 'visible', timeout: 60_000 });
+  if (!(await cardNumberInput.isVisible())) await cardMethod.click();
+  await cardNumberInput.waitFor({ state: 'visible', timeout: 60_000 });
   const emailField = page.getByLabel(/email/i).first();
   if ((await emailField.count()) > 0 && (await emailField.isEditable())) {
     await emailField.fill(user.email);
   }
+
+  const saveWithLink = page.locator('input[name="enableStripePass"]');
+  if (await saveWithLink.isVisible()) await saveWithLink.uncheck();
 
   if (scenario.zeroCostPromotionCode) {
     await page
@@ -182,9 +193,7 @@ async function fillStripeCheckout(
       page.getByRole('textbox', { name: /card number/i })
     ).toBeHidden();
 
-    return page
-      .getByRole('button', { name: /complete order|subscribe|pay/i })
-      .first();
+    return page.getByTestId('hosted-payment-submit-button');
   }
 
   await fillStripeField(
@@ -208,9 +217,7 @@ async function fillStripeCheckout(
     await postalField.fill('94107');
   }
 
-  return page
-    .getByRole('button', { name: /subscribe|pay|complete order/i })
-    .first();
+  return page.getByTestId('hosted-payment-submit-button');
 }
 
 async function completeStripeCheckout(
@@ -286,325 +293,337 @@ async function waitForPaidSnapshot(request: APIRequestContext, email: string) {
   return state;
 }
 
-test.describe
-  .serial('Stripe sandbox payment flows', () => {
-    const paidEmails = new Set<string>();
-    let zeroCostCouponId: string | undefined;
-    let zeroCostPromotionCodeId: string | undefined;
-    let zeroCostPromotionCode: string | undefined;
+test.describe('Stripe sandbox payment flows', () => {
+  const paidEmails = new Set<string>();
+  let zeroCostCouponId: string | undefined;
+  let zeroCostPromotionCodeId: string | undefined;
+  let zeroCostPromotionCode: string | undefined;
 
-    test.beforeAll(async ({ request }) => {
-      await cleanupStripeE2ECustomers();
-      await cleanupE2EUsers(request);
+  test.beforeAll(async ({ request }) => {
+    await cleanupStripeE2ECustomers();
+    await cleanupE2EUsers(request);
 
-      const suffix = Date.now().toString(36).toUpperCase();
-      const coupon = await stripe.coupons.create({
-        duration: 'once',
-        name: `E2E zero-cost ${suffix}`,
-        percent_off: 100,
+    const suffix = Date.now().toString(36).toUpperCase();
+    const coupon = await stripe.coupons.create({
+      duration: 'once',
+      name: `E2E zero-cost ${suffix}`,
+      percent_off: 100,
+    });
+    const promotionCode = await stripe.promotionCodes.create({
+      code: `E2EZERO${suffix}`,
+      coupon: coupon.id,
+      max_redemptions: 1,
+    });
+    zeroCostCouponId = coupon.id;
+    zeroCostPromotionCodeId = promotionCode.id;
+    zeroCostPromotionCode = promotionCode.code;
+  });
+
+  test.afterEach(async ({ request }) => {
+    for (const email of paidEmails) {
+      await waitForPaidPayment(request, email, { timeoutMs: 30_000 });
+    }
+    paidEmails.clear();
+    await cleanupE2EUsers(request);
+  });
+
+  test.afterAll(async () => {
+    await cleanupStripeE2ECustomers();
+    if (zeroCostPromotionCodeId) {
+      await stripe.promotionCodes.update(zeroCostPromotionCodeId, {
+        active: false,
       });
-      const promotionCode = await stripe.promotionCodes.create({
-        code: `E2EZERO${suffix}`,
-        coupon: coupon.id,
-        max_redemptions: 1,
-      });
-      zeroCostCouponId = coupon.id;
-      zeroCostPromotionCodeId = promotionCode.id;
-      zeroCostPromotionCode = promotionCode.code;
+    }
+    if (zeroCostCouponId) {
+      await stripe.coupons.del(zeroCostCouponId);
+    }
+  });
+
+  test('changes a monthly subscription to yearly and back in Customer Portal', async ({
+    page,
+    request,
+  }) => {
+    await assertPortalPlanChangesEnabled();
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-month-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const monthlyPriceId = process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '';
+    const yearlyPriceId = process.env.VITE_STRIPE_PRICE_PRO_YEARLY ?? '';
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'pro',
+      expectedPriceId: monthlyPriceId,
+      interval: 'month',
+      openPortal: true,
+    });
+    if (!artifacts.subscriptionId) {
+      throw new Error('Stripe subscription id was not returned');
+    }
+
+    const initial = await waitForPaidSnapshot(request, user.email);
+    expect(initial.latestPayment).toMatchObject({
+      interval: 'month',
+      paid: true,
+      priceId: monthlyPriceId,
+      scene: 'subscription',
+      status: 'active',
+      type: 'subscription',
+    });
+    expect(initial.latestPayment?.periodEnd).not.toBeNull();
+
+    await changeStripePortalInterval(page, 'Yearly');
+    const yearlySubscription = await waitForStripeSubscriptionPrice(
+      artifacts.subscriptionId,
+      yearlyPriceId
+    );
+    const yearly = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+      predicate: (state) =>
+        state.subscription?.priceId === yearlyPriceId &&
+        state.subscription.interval === 'year',
+    });
+    expect(yearly?.subscription).toMatchObject({
+      priceId: yearlyPriceId,
+      interval: 'year',
+    });
+    expectBillingPeriodMatches(
+      yearly?.subscription?.periodStart ?? null,
+      yearly?.subscription?.periodEnd ?? null,
+      yearlySubscription
+    );
+
+    await page.goto('/settings/billing');
+    await page.getByTestId('customer-portal-button').click();
+    await changeStripePortalInterval(page, 'Monthly');
+    const monthlySubscription = await waitForStripeSubscriptionPrice(
+      artifacts.subscriptionId,
+      monthlyPriceId
+    );
+    const monthly = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+      predicate: (state) =>
+        state.subscription?.priceId === monthlyPriceId &&
+        state.subscription.interval === 'month',
+    });
+    expect(monthly?.subscription).toMatchObject({
+      priceId: monthlyPriceId,
+      interval: 'month',
+    });
+    expectBillingPeriodMatches(
+      monthly?.subscription?.periodStart ?? null,
+      monthly?.subscription?.periodEnd ?? null,
+      monthlySubscription
+    );
+  });
+
+  test('completes a yearly subscription', async ({ page, request }) => {
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-year-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    await completeStripeCheckout(page, user, {
+      planId: 'pro',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_YEARLY ?? '',
+      interval: 'year',
+    });
+    const state = await waitForPaidSnapshot(request, user.email);
+    expect(state.latestPayment).toMatchObject({
+      interval: 'year',
+      paid: true,
+      priceId: process.env.VITE_STRIPE_PRICE_PRO_YEARLY,
+      scene: 'subscription',
+      status: 'active',
+      type: 'subscription',
+    });
+    expect(state.latestPayment?.periodEnd).not.toBeNull();
+  });
+
+  test('completes a one-time lifetime payment', async ({ page, request }) => {
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-lifetime-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'lifetime',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
+    });
+    const state = await waitForPaidSnapshot(request, user.email);
+    expect(state.latestPayment).toMatchObject({
+      paid: true,
+      priceId: process.env.VITE_STRIPE_PRICE_LIFETIME,
+      scene: 'lifetime',
+      status: 'completed',
+      type: 'one_time',
+    });
+    expect(state.latestPayment?.sessionId).toBe(artifacts.sessionId);
+  });
+
+  test('completes a zero-cost lifetime payment without a PaymentIntent', async ({
+    page,
+    request,
+  }) => {
+    if (!zeroCostPromotionCode) {
+      throw new Error('Stripe zero-cost promotion code was not created');
+    }
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-zero-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'lifetime',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
+      zeroCostPromotionCode,
+    });
+    if (!artifacts.sessionId) {
+      throw new Error('Stripe zero-cost session id was not returned');
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(
+      artifacts.sessionId
+    );
+    expect(session).toMatchObject({
+      amount_total: 0,
+      payment_intent: null,
+      payment_status: 'paid',
+    });
+    if (typeof session.invoice !== 'string') {
+      throw new Error('Stripe zero-cost invoice id was not returned');
+    }
+    const invoice = await stripe.invoices.retrieve(session.invoice);
+    expect(invoice).toMatchObject({
+      amount_paid: 0,
+      payment_intent: null,
     });
 
-    test.afterEach(async ({ request }) => {
-      for (const email of paidEmails) {
-        await waitForPaidPayment(request, email, { timeoutMs: 30_000 });
-      }
-      paidEmails.clear();
-      await cleanupE2EUsers(request);
-    });
-
-    test.afterAll(async () => {
-      await cleanupStripeE2ECustomers();
-      if (zeroCostPromotionCodeId) {
-        await stripe.promotionCodes.update(zeroCostPromotionCodeId, {
-          active: false,
-        });
-      }
-      if (zeroCostCouponId) {
-        await stripe.coupons.del(zeroCostCouponId);
-      }
-    });
-
-    test('changes a monthly subscription to yearly and back in Customer Portal', async ({
-      page,
-      request,
-    }) => {
-      await assertPortalPlanChangesEnabled();
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-month-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      const monthlyPriceId = process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '';
-      const yearlyPriceId = process.env.VITE_STRIPE_PRICE_PRO_YEARLY ?? '';
-      const artifacts = await completeStripeCheckout(page, user, {
-        planId: 'pro',
-        expectedPriceId: monthlyPriceId,
-        interval: 'month',
-        openPortal: true,
-      });
-      if (!artifacts.subscriptionId) {
-        throw new Error('Stripe subscription id was not returned');
-      }
-
-      const initial = await waitForPaidSnapshot(request, user.email);
-      expect(initial.latestPayment).toMatchObject({
-        interval: 'month',
-        paid: true,
-        priceId: monthlyPriceId,
-        scene: 'subscription',
-        status: 'active',
-        type: 'subscription',
-      });
-      expect(initial.latestPayment?.periodEnd).not.toBeNull();
-
-      await changeStripePortalInterval(page, 'Yearly');
-      const yearlySubscription = await waitForStripeSubscriptionPrice(
-        artifacts.subscriptionId,
-        yearlyPriceId
-      );
-      const yearly = await waitForE2EPayment(request, user.email, {
-        paidOnly: true,
-        predicate: (state) =>
-          state.subscription?.priceId === yearlyPriceId &&
-          state.subscription.interval === 'year',
-      });
-      expect(yearly?.subscription).toMatchObject({
-        priceId: yearlyPriceId,
-        interval: 'year',
-      });
-      expectBillingPeriodMatches(
-        yearly?.subscription?.periodStart ?? null,
-        yearly?.subscription?.periodEnd ?? null,
-        yearlySubscription
-      );
-
-      await page.goto('/settings/billing');
-      await page.getByTestId('customer-portal-button').click();
-      await changeStripePortalInterval(page, 'Monthly');
-      const monthlySubscription = await waitForStripeSubscriptionPrice(
-        artifacts.subscriptionId,
-        monthlyPriceId
-      );
-      const monthly = await waitForE2EPayment(request, user.email, {
-        paidOnly: true,
-        predicate: (state) =>
-          state.subscription?.priceId === monthlyPriceId &&
-          state.subscription.interval === 'month',
-      });
-      expect(monthly?.subscription).toMatchObject({
-        priceId: monthlyPriceId,
-        interval: 'month',
-      });
-      expectBillingPeriodMatches(
-        monthly?.subscription?.periodStart ?? null,
-        monthly?.subscription?.periodEnd ?? null,
-        monthlySubscription
-      );
-    });
-
-    test('completes a yearly subscription', async ({ page, request }) => {
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-year-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      await completeStripeCheckout(page, user, {
-        planId: 'pro',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_YEARLY ?? '',
-        interval: 'year',
-      });
-      const state = await waitForPaidSnapshot(request, user.email);
-      expect(state.latestPayment).toMatchObject({
-        interval: 'year',
-        paid: true,
-        priceId: process.env.VITE_STRIPE_PRICE_PRO_YEARLY,
-        scene: 'subscription',
-        status: 'active',
-        type: 'subscription',
-      });
-      expect(state.latestPayment?.periodEnd).not.toBeNull();
-    });
-
-    test('completes a one-time lifetime payment', async ({ page, request }) => {
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-lifetime-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      const artifacts = await completeStripeCheckout(page, user, {
-        planId: 'lifetime',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
-      });
-      const state = await waitForPaidSnapshot(request, user.email);
-      expect(state.latestPayment).toMatchObject({
-        paid: true,
-        priceId: process.env.VITE_STRIPE_PRICE_LIFETIME,
-        scene: 'lifetime',
-        status: 'completed',
-        type: 'one_time',
-      });
-      expect(state.latestPayment?.sessionId).toBe(artifacts.sessionId);
-    });
-
-    test('completes a zero-cost lifetime payment without a PaymentIntent', async ({
-      page,
-      request,
-    }) => {
-      if (!zeroCostPromotionCode) {
-        throw new Error('Stripe zero-cost promotion code was not created');
-      }
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-zero-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      const artifacts = await completeStripeCheckout(page, user, {
-        planId: 'lifetime',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
-        zeroCostPromotionCode,
-      });
-      if (!artifacts.sessionId) {
-        throw new Error('Stripe zero-cost session id was not returned');
-      }
-
-      const session = await stripe.checkout.sessions.retrieve(
-        artifacts.sessionId
-      );
-      expect(session).toMatchObject({
-        amount_total: 0,
-        payment_intent: null,
-        payment_status: 'paid',
-      });
-      if (typeof session.invoice !== 'string') {
-        throw new Error('Stripe zero-cost invoice id was not returned');
-      }
-      const invoice = await stripe.invoices.retrieve(session.invoice);
-      expect(invoice).toMatchObject({
-        amount_paid: 0,
-        payment_intent: null,
-      });
-
-      const state = await waitForPaidSnapshot(request, user.email);
-      expect(state.latestPayment).toMatchObject({
-        invoiceId: session.invoice,
-        paid: true,
-        priceId: process.env.VITE_STRIPE_PRICE_LIFETIME,
-        scene: 'lifetime',
-        sessionId: artifacts.sessionId,
-        status: 'completed',
-        type: 'one_time',
-      });
-    });
-
-    test('rejects a declined card without creating a paid payment row', async ({
-      page,
-      request,
-    }) => {
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-declined-${Date.now()}@example.test`,
-      });
-
-      const payButton = await fillStripeCheckout(page, user, {
-        planId: 'pro',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '',
-        interval: 'month',
-        cardNumber: '4000000000009995',
-      });
-      await payButton.click();
-
-      const state = await waitForE2EPayment(request, user.email, {
-        timeoutMs: 10_000,
-      });
-      expect(state?.paymentCount ?? 0).toBe(0);
-    });
-
-    test('persists subscription cancellation and deletion webhook state', async ({
-      page,
-      request,
-    }) => {
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-cancel-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      const artifacts = await completeStripeCheckout(page, user, {
-        planId: 'pro',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '',
-        interval: 'month',
-      });
-      if (!artifacts.subscriptionId) {
-        throw new Error('Stripe subscription id was not returned');
-      }
-
-      await stripe.subscriptions.update(artifacts.subscriptionId, {
-        cancel_at_period_end: true,
-      });
-      const scheduled = await waitForE2EPayment(request, user.email, {
-        paidOnly: true,
-        predicate: (state) => state.subscription?.cancelAtPeriodEnd === true,
-      });
-      expect(scheduled?.subscription).toMatchObject({
-        cancelAtPeriodEnd: true,
-        status: 'active',
-      });
-
-      await stripe.subscriptions.cancel(artifacts.subscriptionId);
-      const canceled = await waitForE2EPayment(request, user.email, {
-        paidOnly: true,
-        predicate: (state) => state.subscription?.status === 'canceled',
-      });
-      expect(canceled?.subscription?.status).toBe('canceled');
-    });
-
-    test('revokes lifetime access after a full Stripe refund', async ({
-      page,
-      request,
-    }) => {
-      const user = await registerE2EUser(request, {
-        email: `e2e-stripe-refund-${Date.now()}@example.test`,
-      });
-      paidEmails.add(user.email);
-
-      const artifacts = await completeStripeCheckout(page, user, {
-        planId: 'lifetime',
-        expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
-      });
-      if (!artifacts.sessionId) {
-        throw new Error('Stripe lifetime session id was not returned');
-      }
-
-      const session = await stripe.checkout.sessions.retrieve(
-        artifacts.sessionId
-      );
-      const paymentIntentId =
-        artifacts.paymentIntentId ??
-        (typeof session.payment_intent === 'string'
-          ? session.payment_intent
-          : undefined);
-      if (!paymentIntentId) {
-        throw new Error('Stripe payment intent id was not returned');
-      }
-
-      await stripe.refunds.create({ payment_intent: paymentIntentId });
-      paidEmails.delete(user.email);
-      const refunded = await waitForE2EPayment(request, user.email, {
-        predicate: (state) => state.latestPayment?.paid === false,
-      });
-      expect(refunded?.paymentCount).toBe(1);
-      expect(refunded?.latestPayment).toMatchObject({
-        paid: false,
-        scene: 'lifetime',
-        status: 'canceled',
-        type: 'one_time',
-      });
+    const state = await waitForPaidSnapshot(request, user.email);
+    expect(state.latestPayment).toMatchObject({
+      invoiceId: session.invoice,
+      paid: true,
+      priceId: process.env.VITE_STRIPE_PRICE_LIFETIME,
+      scene: 'lifetime',
+      sessionId: artifacts.sessionId,
+      status: 'completed',
+      type: 'one_time',
     });
   });
+
+  test('rejects a declined card without creating a paid payment row', async ({
+    page,
+    request,
+  }) => {
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-declined-${Date.now()}@example.test`,
+    });
+
+    const payButton = await fillStripeCheckout(page, user, {
+      planId: 'pro',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '',
+      interval: 'month',
+      cardNumber: '4000000000009995',
+    });
+    const declinedResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.hostname === 'api.stripe.com' &&
+        url.pathname.endsWith('/confirm') &&
+        response.request().method() === 'POST'
+      );
+    });
+    await payButton.click();
+    const response = await declinedResponse;
+    expect(response.status()).toBe(402);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'card_declined', decline_code: 'insufficient_funds' },
+    });
+
+    const state = await waitForE2EPayment(request, user.email, {
+      timeoutMs: 10_000,
+    });
+    expect(state?.paymentCount ?? 0).toBe(0);
+  });
+
+  test('persists subscription cancellation and deletion webhook state', async ({
+    page,
+    request,
+  }) => {
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-cancel-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'pro',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '',
+      interval: 'month',
+    });
+    if (!artifacts.subscriptionId) {
+      throw new Error('Stripe subscription id was not returned');
+    }
+
+    await stripe.subscriptions.update(artifacts.subscriptionId, {
+      cancel_at_period_end: true,
+    });
+    const scheduled = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+      predicate: (state) => state.subscription?.cancelAtPeriodEnd === true,
+    });
+    expect(scheduled?.subscription).toMatchObject({
+      cancelAtPeriodEnd: true,
+      status: 'active',
+    });
+
+    await stripe.subscriptions.cancel(artifacts.subscriptionId);
+    const canceled = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+      predicate: (state) => state.subscription?.status === 'canceled',
+    });
+    expect(canceled?.subscription?.status).toBe('canceled');
+  });
+
+  test('revokes lifetime access after a full Stripe refund', async ({
+    page,
+    request,
+  }) => {
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-refund-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'lifetime',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
+    });
+    if (!artifacts.sessionId) {
+      throw new Error('Stripe lifetime session id was not returned');
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(
+      artifacts.sessionId
+    );
+    const paymentIntentId =
+      artifacts.paymentIntentId ??
+      (typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : undefined);
+    if (!paymentIntentId) {
+      throw new Error('Stripe payment intent id was not returned');
+    }
+
+    await stripe.refunds.create({ payment_intent: paymentIntentId });
+    paidEmails.delete(user.email);
+    const refunded = await waitForE2EPayment(request, user.email, {
+      predicate: (state) => state.latestPayment?.paid === false,
+    });
+    expect(refunded?.paymentCount).toBe(1);
+    expect(refunded?.latestPayment).toMatchObject({
+      paid: false,
+      scene: 'lifetime',
+      status: 'canceled',
+      type: 'one_time',
+    });
+  });
+});

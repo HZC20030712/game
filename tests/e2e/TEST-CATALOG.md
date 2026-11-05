@@ -354,7 +354,7 @@ instead of relying on rendered Billing text.
 | 2 | Yearly subscription | Register and sign in, select yearly pricing, complete sandbox Checkout, and verify the D1 interval/status and yearly Stripe price. |
 | 3 | Lifetime payment | Register and sign in, complete a one-time sandbox Checkout, and verify the paid Lifetime D1 row and Stripe line-item price. |
 | 4 | Zero-cost Lifetime payment | Create a temporary one-use 100% promotion code, complete hosted Checkout, verify the Session and Invoice are paid with zero amount and no PaymentIntent, and verify `invoice.paid` creates the paid Lifetime D1 row. The focused command forwards only `invoice.paid` to force reconstruction without Checkout persistence. |
-| 5 | Declined card | Submit Stripe's decline test card and verify the checkout remains unsuccessful with no paid D1 row. |
+| 5 | Declined card | Submit Stripe's decline test card, verify the actual confirmation API returns `card_declined` with `insufficient_funds`, and verify no paid D1 row exists. |
 | 6 | Cancellation and deletion | Cancel at period end, then cancel immediately through the Stripe API and verify both subscription webhook states in D1. |
 | 7 | Full refund | Refund the Lifetime PaymentIntent and verify the `charge.refunded` webhook revokes access. |
 
