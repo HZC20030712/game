@@ -93,8 +93,10 @@ verified users.
 
 - Sign out as A and sign in as B without reloading the document. Files and API
   keys must belong to B, including while B's requests are pending.
-- Switch identity from another tab. The original tab revalidates its session,
-  stops displaying A's private data and discards transient API key secrets.
+- Switch identity from another tab. Hold the receiving tab's session response
+  to verify private controls and A's transient API key secret are unavailable
+  during revalidation. After B is confirmed, create and dismiss B's one-time
+  secret without a document reload and verify B's key list.
 - Cancel old private queries on authentication changes; delayed responses must
   not repopulate the removed cache. Public cache entries remain available.
 - Retain pagination placeholders only within the same user's query scope.

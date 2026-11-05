@@ -129,8 +129,32 @@ test('cross-tab sign-in clears the previous account key list and secret dialog',
   await page.evaluate(() => {
     (window as unknown as { cacheDocument: string }).cacheDocument = 'original';
   });
-  await switchUser(second, b);
-  await expect(dialog).toHaveCount(0);
+  let releaseSession!: () => void;
+  const heldSession = new Promise<void>((resolve) => {
+    releaseSession = resolve;
+  });
+  let sessionRequested!: () => void;
+  const sessionRequest = new Promise<void>((resolve) => {
+    sessionRequested = resolve;
+  });
+  await page.route('**/api/auth/get-session*', async (route) => {
+    sessionRequested();
+    await heldSession;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await switchUser(second, b);
+    await sessionRequest;
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('api-key-create-trigger')).not.toBeVisible();
+  } finally {
+    releaseSession();
+  }
+  // Clearing A's UI alone does not mean the receiving tab has resolved B.
+  // Wait for the confirmed identity and usable controls before creating a key.
+  await expect(page.getByTestId('sidebar-user-menu-trigger')).toContainText(
+    b.email
+  );
   await expect(page.getByRole('row').filter({ hasText: nameA })).toHaveCount(0);
   await expect(page.getByTestId('api-key-create-trigger')).toBeVisible();
   expect(
@@ -150,8 +174,20 @@ test('cross-tab sign-in clears the previous account key list and secret dialog',
     )
   ).toBe('original');
   const nameB = `private-key-b-${Date.now()}`;
-  await createKey(page, nameB);
+  await createKey(page, nameB, false);
+  const nextSecret = await dialog.locator('input[readonly]').inputValue();
+  expect(nextSecret).not.toBe('');
+  expect(nextSecret).not.toBe(secret);
+  await dialog.getByTestId('api-key-secret-done').click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: nameB })).toBeVisible();
+  // A reload after identity switching must not masquerade as cache isolation
+  // or silently discard the new user's one-time secret.
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { cacheDocument: string }).cacheDocument
+    )
+  ).toBe('original');
   await second.close();
 });
 
