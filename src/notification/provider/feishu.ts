@@ -1,3 +1,4 @@
+import { NOTIFICATION_TIMEOUT_MS } from '@/notification/constants';
 import { logOperationalEvent } from '@/lib/observability';
 import { serverEnv } from '@/env/server';
 import type {
@@ -14,13 +15,22 @@ async function sendMessage(
 ): Promise<void> {
   const response = await fetch(webhookUrl, {
     method: 'POST',
+    signal: AbortSignal.timeout(NOTIFICATION_TIMEOUT_MS),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    logOperationalEvent.error(
-      'Failed to send Feishu message:',
-      response.statusText
+    throw new Error(`Feishu webhook returned HTTP ${response.status}`);
+  }
+  const result = (await response.json()) as {
+    code?: number;
+    StatusCode?: number;
+  } | null;
+  // Feishu can reject a message with HTTP 200; older bots use StatusCode.
+  const code = result?.code ?? result?.StatusCode;
+  if (code !== 0) {
+    throw new Error(
+      `Feishu webhook rejected the message (code: ${code ?? 'missing'})`
     );
   }
 }

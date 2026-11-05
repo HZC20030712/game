@@ -1,3 +1,4 @@
+import { NOTIFICATION_TIMEOUT_MS } from '@/notification/constants';
 import { logOperationalEvent } from '@/lib/observability';
 import { websiteConfig } from '@/config/website';
 import { serverEnv } from '@/env/server';
@@ -16,14 +17,12 @@ async function sendMessage(
 ): Promise<void> {
   const response = await fetch(webhookUrl, {
     method: 'POST',
+    signal: AbortSignal.timeout(NOTIFICATION_TIMEOUT_MS),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    logOperationalEvent.error(
-      'Failed to send Discord message:',
-      response.statusText
-    );
+    throw new Error(`Discord webhook returned HTTP ${response.status}`);
   }
 }
 
