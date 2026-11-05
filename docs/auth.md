@@ -38,7 +38,7 @@ src/auth/
 - **session**:
   - `cookieCache`: enabled, `maxAge` 1 hour.
   - `expiresIn`: 7 days; `updateAge`: 1 day.
-  - `freshAge: 0` — freshness check disabled so users can delete their account without re-authenticating.
+  - `freshAge: 0` — session-age checks remain disabled; self-service deletion separately requires a one-time email token, even for a fresh session.
 - **emailAndPassword**:
   - Enabled when `websiteConfig.auth.enableCredentialLogin` is true.
   - `requireEmailVerification: true`.
@@ -55,7 +55,10 @@ src/auth/
 - **account**: Account linking enabled when Google login is enabled; trusted provider `google`.
 - **user**:
   - `additionalFields.customerId` (`string`, optional, `input: false`). Payment providers own this mapping; sign-up and `updateUser` cannot set it.
-  - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount` (default `false`).
+  - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount`.
+  - `sendDeleteAccountVerification`: sends a `deleteAccount` email to the authenticated account's email. Tokens expire after 15 minutes. The link opens `/delete-account`, which requires the same signed-in account and an explicit POST confirmation.
+  - Requesting an email does not delete the account or invalidate its private caches. Mail failures return 503; a GET to `/api/auth/delete-user/callback` returns 405. Successful token deletion explicitly clears session cookies on the outer POST response.
+  - Password and Google-only accounts use the same email flow. A failed final deletion requires a new token; see [Account deletion](./others/account-deletion.md).
   - Deletion checks subscriptions and pending checkouts, then checkpoints owned
     R2 cleanup before removing credentials. See [Account deletion](others/account-deletion.md)
     for retry, admin removal, reconciliation and retention procedures.

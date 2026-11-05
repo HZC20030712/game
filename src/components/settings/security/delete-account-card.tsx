@@ -19,39 +19,39 @@ import {
 } from '@/components/ui/card';
 import { authClient } from '@/auth/client';
 import { useState } from 'react';
-import { toast } from 'sonner';
-import { useNavigate } from '@tanstack/react-router';
 export function DeleteAccountCard() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [error, setError] = useState<string | undefined>('');
-  const { data: session, refetch } = authClient.useSession();
-  const navigate = useNavigate();
+  const [emailSent, setEmailSent] = useState(false);
+  const { data: session } = authClient.useSession();
   const user = session?.user;
   if (!user) return null;
   const handleDeleteAccount = async () => {
-    await authClient.deleteUser(
-      {},
-      {
-        onRequest: () => {
-          setIsDeleting(true);
-          setError('');
-        },
-        onResponse: () => {
-          setIsDeleting(false);
-          setShowConfirmation(false);
-        },
-        onSuccess: () => {
-          toast.success(m.settings_security_delete_account_success());
-          refetch();
-          navigate({ to: '/' });
-        },
-        onError: (ctx) => {
-          setError(`${ctx.error.status}: ${ctx.error.message}`);
-          toast.error(m.settings_security_delete_account_fail());
-        },
+    setIsDeleting(true);
+    setError('');
+    setEmailSent(false);
+    try {
+      const { data, error } = await authClient.deleteUser(
+        {},
+        { disableSignal: true }
+      );
+      if (error) throw new Error(error.message);
+      if (data?.message !== 'Verification email sent') {
+        throw new Error(m.settings_security_delete_account_fail());
       }
-    );
+      setEmailSent(true);
+      setShowConfirmation(false);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : m.settings_security_delete_account_fail()
+      );
+      setShowConfirmation(false);
+    } finally {
+      setIsDeleting(false);
+    }
   };
   return (
     <Card className="w-full overflow-hidden pt-6 pb-0 flex flex-col">
@@ -67,8 +67,16 @@ export function DeleteAccountCard() {
         <p className="text-sm text-muted-foreground">
           {m.settings_security_delete_account_warning()}
         </p>
+        {emailSent && (
+          <output
+            data-testid="delete-account-email-sent"
+            className="mt-4 block text-sm"
+          >
+            {m.settings_security_delete_account_email_sent()}
+          </output>
+        )}
         {error && (
-          <div className="mt-4">
+          <div className="mt-4" data-testid="delete-account-request-error">
             <FormError message={error} />
           </div>
         )}
@@ -97,6 +105,7 @@ export function DeleteAccountCard() {
             <Button
               variant="outline"
               onClick={() => setShowConfirmation(false)}
+              disabled={isDeleting}
             >
               {m.settings_security_delete_account_cancel()}
             </Button>
@@ -107,8 +116,8 @@ export function DeleteAccountCard() {
               disabled={isDeleting}
             >
               {isDeleting
-                ? m.settings_security_delete_account_deleting()
-                : m.settings_security_delete_account_confirm()}
+                ? m.settings_security_delete_account_sending()
+                : m.settings_security_delete_account_send_email()}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

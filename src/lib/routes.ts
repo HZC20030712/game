@@ -30,6 +30,7 @@ export const Routes = {
   AuthError: '/auth/error',
   ForgotPassword: '/auth/forgot-password',
   ResetPassword: '/auth/reset-password',
+  DeleteAccount: '/delete-account',
 
   // Legal routes
   TermsOfService: '/terms',

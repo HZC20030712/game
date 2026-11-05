@@ -118,8 +118,16 @@ services; these journeys do not require a hosted checkout or real customer IDs.
 **Files:** `specs/account-deletion.spec.ts`,
 `tests/unit/auth/account-deletion.test.ts` | **Priority:** P0
 
-- Upload a private file and a public avatar, delete the account through Security,
-  then verify both R2 objects are gone and signing in fails.
+- Request deletion through Security. Verify the account, session, private file,
+  and public avatar remain until the email token is explicitly submitted.
+- Open the captured email link; GET navigation must not delete anything. Submit
+  the final confirmation, then verify both R2 objects are gone and sign-in fails.
+- Missing, invalid, expired, reused, or another account's token cannot delete the
+  account. Direct GET requests to Better Auth's deletion callback are rejected.
+- A signed-out user must sign in to the same account before confirming. Password
+  and Google-only accounts both require email verification for deletion.
+- Failed mail delivery preserves the account and permits another request. Final
+  deletion errors require a new email token; they never display deletion success.
 - An open subscription or unresolved checkout prevents account deletion and
   preserves the account and owned files. A canceled subscription must have ended.
 - R2 cleanup failure preserves credentials, file ownership and a durable cleanup

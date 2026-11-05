@@ -8,6 +8,31 @@ The lifecycle tables (`account_deletion`, `user_mutation_lock`, and
 `account_checkout`) are application tables defined in `src/db/app.schema.ts`.
 The project keeps the existing `auth.schema.ts` / `app.schema.ts` split.
 
+## Email confirmation for self-service deletion
+
+Both password and Google-only accounts must confirm through their account email.
+Requesting deletion from Security sends a one-time link valid for 15 minutes; it
+does not start resource cleanup or sign the user out. The recipient and site
+origin come from server configuration and the authenticated account, not request
+input. Failed delivery returns 503 and leaves the account intact.
+
+The link opens `/delete-account`. The user must sign in to the same account, then
+explicitly confirm. Only `POST /api/auth/delete-user` with the email token runs
+the lifecycle below. GET requests to Better Auth's deletion callback return 405,
+so opening or previewing a link cannot delete an account. Invalid, expired, or
+used tokens do not authorize deletion. Successful deletion clears the session
+cookies as well as removing the database session.
+
+Better Auth consumes the token before running lifecycle checks. If billing
+checks or storage cleanup fail, resolve the problem and request a new email
+through Security. The durable cleanup manifest still supports resuming the
+remaining work. Admin removal uses administrator authorization and the same
+lifecycle protections; it does not require the target user's email confirmation.
+
+Local E2E uses a bounded in-memory inbox for `e2e-*@example.test` deletion emails.
+Reading it requires the existing DEV + e2e mode + secret gate; no email is sent
+externally, and the inbox is unavailable in production.
+
 ## Lifecycle
 
 1. Acquire the user's durable mutation lock. Uploads and checkout creation use

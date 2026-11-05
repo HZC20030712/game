@@ -113,6 +113,7 @@ Email copy is localized with Paraglide but **always rendered in English**: subje
 |----------|---------|-------------|
 | forgotPassword | `{ url, name }` | `mail_forgot_password_subject` (Reset your password) |
 | verifyEmail | `{ url, name }` | `mail_verify_email_subject` (Verify your email) |
+| deleteAccount | `{ url, name }` | `mail_delete_account_subject` (Confirm account deletion) |
 | subscribeNewsletter | none (a passed `{ email }` is ignored) | `mail_subscribe_newsletter_subject` (Thanks for subscribing) |
 | contactMessage | `{ name, email, message }` | `mail_contact_message_subject` (Contact Message from Website) |
 

@@ -802,5 +802,17 @@
   "ui_query_unauthorized": "Your session has expired. Sign in again to load this list.",
   "settings_billing_card_status_past_due": "Past due",
   "settings_billing_card_status_unpaid": "Unpaid",
-  "settings_billing_card_payment_required": "Your subscription requires payment. Manage your subscription to update your payment method."
+  "settings_billing_card_payment_required": "Your subscription requires payment. Manage your subscription to update your payment method.",
+  "mail_delete_account_subject": "Confirm account deletion",
+  "mail_delete_account_body": "You requested to permanently delete your account. Open the link below and confirm to continue. This link expires in 15 minutes and can only be used once. If you did not request this, ignore this email.",
+  "mail_delete_account_button": "Review account deletion",
+  "settings_security_delete_account_send_email": "Send confirmation email",
+  "settings_security_delete_account_sending": "Sending...",
+  "settings_security_delete_account_email_sent": "A confirmation link has been sent to your account email. Your account has not been deleted. The link expires in 15 minutes.",
+  "settings_security_delete_account_invalid_link": "This deletion link is missing or invalid. Request a new email from Security settings.",
+  "settings_security_delete_account_login_required": "Sign in to the account that requested this deletion before continuing.",
+  "settings_security_delete_account_identity": "You are confirming deletion of {email}. Make sure this is the account that received the email.",
+  "settings_security_delete_account_retry_email": "If deletion failed, resolve the issue and request a new confirmation email. Used or expired links cannot be reused.",
+  "settings_security_delete_account_back": "Back to Security settings",
+  "settings_security_delete_account_loading": "Checking your session..."
 }

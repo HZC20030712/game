@@ -2,12 +2,14 @@ import { createClient, type Client } from '@libsql/client';
 import { readFileSync, readdirSync } from 'node:fs';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { createAuthMiddleware } from 'better-auth/api';
 import { admin, bearer } from 'better-auth/plugins';
 import { drizzle } from 'drizzle-orm/libsql';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@/db/schema';
-import { account, session, user } from '@/db/auth.schema';
+import { account, session, user, verification } from '@/db/auth.schema';
+import type { SendEmailResult, SendTemplateParams } from '@/mail/types';
 import {
   payment,
   userFiles,
@@ -20,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
   deleteFile: vi.fn(),
   uploadFile: vi.fn(),
+  send: vi.fn<(params: SendTemplateParams) => Promise<SendEmailResult>>(),
+  prepareDeletion: vi.fn(),
 }));
 vi.mock('@/db', () => ({ getDb: mocks.getDb }));
 vi.mock('@/storage', () => ({
@@ -39,6 +43,11 @@ vi.mock('@tanstack/react-start', () => ({
 vi.mock('@/middlewares/auth-middleware', () => ({ authApiMiddleware: {} }));
 vi.mock('@/lib/urls', () => ({ getBaseUrl: () => 'http://localhost:3000' }));
 
+import {
+  createDeleteAccountVerification,
+  finishDeleteAccountVerification,
+  requireDeleteAccountPost,
+} from '@/auth/delete-account-verification';
 import {
   accountDeletionHooks,
   blocksAccountDeletion,
@@ -62,8 +71,13 @@ function setupAuth() {
     user: {
       deleteUser: {
         enabled: true,
-        beforeDelete: async (record) => prepareAccountDeletion(record.id),
+        ...createDeleteAccountVerification(mocks.send),
+        beforeDelete: async (record) => mocks.prepareDeletion(record.id),
       },
+    },
+    hooks: {
+      before: createAuthMiddleware(requireDeleteAccountPost),
+      after: createAuthMiddleware(finishDeleteAccountVerification),
     },
     databaseHooks: accountDeletionHooks,
     plugins: [admin(), bearer()],
@@ -85,6 +99,8 @@ beforeEach(async () => {
   await client.execute('PRAGMA foreign_keys = ON');
   mocks.getDb.mockReturnValue(db);
   mocks.deleteFile.mockResolvedValue(undefined);
+  mocks.send.mockResolvedValue({ success: true });
+  mocks.prepareDeletion.mockImplementation(prepareAccountDeletion);
   auth = setupAuth();
 });
 afterEach(() => client.close());
@@ -124,6 +140,47 @@ async function register(email = 'owner@example.test', role = 'user') {
   expect(signedIn.status).toBe(200);
   return { id: body.user.id as string, cookie: cookies(signedIn), email };
 }
+async function requestDeletionToken(
+  owner: Awaited<ReturnType<typeof register>>,
+  body: { password?: string } = {}
+) {
+  const attempts = mocks.send.mock.calls.length;
+  const response = await post('delete-user', body, owner.cookie);
+  expect(response.status).toBe(200);
+  expect(mocks.send).toHaveBeenCalledTimes(attempts + 1);
+  const params = mocks.send.mock.calls.at(-1)![0];
+  expect(params).toMatchObject({
+    to: owner.email,
+    template: 'deleteAccount',
+    context: { name: 'Account Owner' },
+  });
+  const url = new URL(String(params.context.url));
+  expect(url.origin).toBe(baseURL);
+  expect(url.pathname).toBe('/delete-account');
+  const token = url.searchParams.get('token');
+  expect(token).toBeTruthy();
+  return token!;
+}
+
+async function expectUntouched(ownerIds: string[]) {
+  expect(mocks.prepareDeletion).not.toHaveBeenCalled();
+  expect(mocks.deleteFile).not.toHaveBeenCalled();
+  expect(await db.select().from(accountDeletion)).toEqual([]);
+  expect(await db.select().from(userMutationLock)).toEqual([]);
+  for (const id of ownerIds) {
+    expect(await db.select().from(user).where(eq(user.id, id))).toHaveLength(1);
+    expect(
+      await db.select().from(account).where(eq(account.userId, id))
+    ).toHaveLength(1);
+    expect(
+      (await db.select().from(session).where(eq(session.userId, id))).length
+    ).toBeGreaterThan(0);
+    expect(
+      await db.select().from(userFiles).where(eq(userFiles.userId, id))
+    ).toHaveLength(1);
+  }
+}
+
 async function insertFile(
   userId: string,
   key = `userfiles/${userId}/owned.txt`
@@ -287,6 +344,316 @@ it('resumes cleanup after the last checkpoint instead of repeating deleted keys'
   expect((await db.select().from(accountDeletion))[0].fileKeys).toEqual([]);
 });
 
+describe('Better Auth deletion verification', () => {
+  it.each([
+    {},
+    { password },
+  ])('only sends mail for a signed-in request with %j', async (body) => {
+    const owner = await register();
+    await insertFile(owner.id);
+    const startedAt = Date.now();
+    const token = await requestDeletionToken(owner, body);
+    const [stored] = await db
+      .select()
+      .from(verification)
+      .where(eq(verification.identifier, `delete-account-${token}`));
+    expect(stored.value).toBe(owner.id);
+    expect(stored.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      startedAt + 900_000
+    );
+    expect(stored.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 900_000
+    );
+    expect(
+      createDeleteAccountVerification(mocks.send).deleteTokenExpiresIn
+    ).toBe(900);
+    await expectUntouched([owner.id]);
+  });
+
+  it('requires a session even when a valid deletion token is supplied', async () => {
+    const owner = await register();
+    await insertFile(owner.id);
+    const token = await requestDeletionToken(owner);
+    mocks.send.mockClear();
+    for (const body of [{}, { token }]) {
+      expect((await post('delete-user', body)).status).toBe(401);
+    }
+    expect(mocks.send).not.toHaveBeenCalled();
+    await expectUntouched([owner.id]);
+    expect((await post('delete-user', { token }, owner.cookie)).status).toBe(
+      200
+    );
+  });
+
+  it.each([
+    'invalid',
+    'expired',
+    'another user',
+  ] as const)('rejects an %s token without preparing or cleaning either account', async (kind) => {
+    const owner = await register();
+    const other = await register('other@example.test');
+    await insertFile(owner.id);
+    await insertFile(other.id);
+    let token = 'invalid-deletion-token';
+    if (kind !== 'invalid') {
+      token = await requestDeletionToken(kind === 'expired' ? owner : other);
+    }
+    if (kind === 'expired') {
+      await db
+        .update(verification)
+        .set({ expiresAt: new Date(Date.now() - 1_000) })
+        .where(eq(verification.identifier, `delete-account-${token}`));
+    }
+    mocks.send.mockClear();
+    const response = await post('delete-user', { token }, owner.cookie);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+    expect(mocks.send).not.toHaveBeenCalled();
+    await expectUntouched([owner.id, other.id]);
+  });
+
+  it.each([
+    'failure result',
+    'exception',
+  ] as const)('returns 503 and preserves the account when mail delivery ends in %s', async (failure) => {
+    const owner = await register();
+    await insertFile(owner.id);
+    if (failure === 'failure result') {
+      mocks.send.mockResolvedValue({ success: false, error: 'unavailable' });
+    } else {
+      mocks.send.mockRejectedValue(new Error('provider unavailable'));
+    }
+    const response = await post('delete-user', {}, owner.cookie);
+    // Keep checking preservation and recovery if the HTTP error is swallowed.
+    expect.soft(response.status).toBe(503);
+    expect(mocks.send).toHaveBeenCalledTimes(3);
+    const [first] = mocks.send.mock.calls[0];
+    for (const [params] of mocks.send.mock.calls) {
+      expect(params).toEqual(first);
+    }
+    await expectUntouched([owner.id]);
+    mocks.send.mockResolvedValue({ success: true });
+    const token = await requestDeletionToken(owner);
+    expect((await post('delete-user', { token }, owner.cookie)).status).toBe(
+      200
+    );
+  });
+
+  it('isolates delivery errors between concurrent account deletion requests', async () => {
+    const owner = await register();
+    const other = await register('other@example.test');
+    await insertFile(owner.id);
+    await insertFile(other.id);
+    const recipients = new Set<string>();
+    let release!: () => void;
+    const bothStarted = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.send.mockImplementation(async ({ to }) => {
+      recipients.add(to);
+      if (recipients.size === 2) release();
+      await bothStarted;
+      return { success: to === owner.email };
+    });
+
+    const [accepted, failed] = await Promise.all([
+      post('delete-user', {}, owner.cookie),
+      post('delete-user', {}, other.cookie),
+    ]);
+    expect(accepted.status).toBe(200);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({
+      code: 'AUTH_EMAIL_SEND_FAILED',
+    });
+    const ownerDeliveries = mocks.send.mock.calls
+      .map(([params]) => params)
+      .filter(({ to }) => to === owner.email);
+    const otherDeliveries = mocks.send.mock.calls
+      .map(([params]) => params)
+      .filter(({ to }) => to === other.email);
+    expect(ownerDeliveries).toHaveLength(1);
+    expect(otherDeliveries).toHaveLength(3);
+    await expectUntouched([owner.id, other.id]);
+
+    const token = new URL(
+      String(ownerDeliveries[0].context.url)
+    ).searchParams.get('token');
+    expect(token).toBeTruthy();
+    expect((await post('delete-user', { token }, owner.cookie)).status).toBe(
+      200
+    );
+    expect(mocks.prepareDeletion).toHaveBeenCalledExactlyOnceWith(owner.id);
+    expect(mocks.deleteFile).toHaveBeenCalledExactlyOnceWith(
+      `userfiles/${owner.id}/owned.txt`
+    );
+    expect(
+      await db.select().from(user).where(eq(user.id, other.id))
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(userFiles).where(eq(userFiles.userId, other.id))
+    ).toHaveLength(1);
+
+    mocks.send.mockResolvedValue({ success: true });
+    const retryToken = await requestDeletionToken(other);
+    expect(
+      (await post('delete-user', { token: retryToken }, other.cookie)).status
+    ).toBe(200);
+  });
+
+  it('uses the same mail-token flow for a passwordless Google-linked account', async () => {
+    const owner = await register();
+    // This exercises the deletion boundary with an existing session, not Google login.
+    await db
+      .update(account)
+      .set({ providerId: 'google', accountId: 'google-owner', password: null })
+      .where(eq(account.userId, owner.id));
+    await insertFile(owner.id);
+    const token = await requestDeletionToken(owner);
+    await expectUntouched([owner.id]);
+    expect((await post('delete-user', { token }, owner.cookie)).status).toBe(
+      200
+    );
+    expect(mocks.prepareDeletion).toHaveBeenCalledExactlyOnceWith(owner.id);
+    expect(mocks.deleteFile).toHaveBeenCalledExactlyOnceWith(
+      `userfiles/${owner.id}/owned.txt`
+    );
+    expect(await db.select().from(user).where(eq(user.id, owner.id))).toEqual(
+      []
+    );
+    expect(await db.select().from(account)).toEqual([]);
+    expect(await db.select().from(session)).toEqual([]);
+    expect((await db.select().from(accountDeletion))[0].status).toBe(
+      'completed'
+    );
+  });
+
+  it('clears session cookies and signs out after a successful token POST', async () => {
+    const owner = await register();
+    const token = await requestDeletionToken(owner);
+    const response = await post('delete-user', { token }, owner.cookie);
+    expect(response.status).toBe(200);
+    expect(await db.select().from(user).where(eq(user.id, owner.id))).toEqual(
+      []
+    );
+    expect(
+      await db.select().from(session).where(eq(session.userId, owner.id))
+    ).toEqual([]);
+
+    const cookieJar = new Map(
+      owner.cookie.split('; ').map((cookie) => {
+        const separator = cookie.indexOf('=');
+        return [cookie.slice(0, separator), cookie.slice(separator + 1)];
+      })
+    );
+    // The signed-in client holds both cookies before receiving the deletion response.
+    expect([...cookieJar.keys()]).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/session_token$/),
+        expect.stringMatching(/session_data$/),
+      ])
+    );
+    const responseCookies = response.headers.getSetCookie().map((header) => {
+      const [pair, ...attributes] = header
+        .split(';')
+        .map((part) => part.trim());
+      const separator = pair.indexOf('=');
+      const name = pair.slice(0, separator);
+      const value = pair.slice(separator + 1);
+      const maxAge = attributes.find((part) => /^max-age=/i.test(part));
+      const expires = attributes.find((part) => /^expires=/i.test(part));
+      const expired = maxAge
+        ? Number(maxAge.slice('max-age='.length)) <= 0
+        : Boolean(
+            expires &&
+              Date.parse(expires.slice('expires='.length)) <= Date.now()
+          );
+      if (expired) cookieJar.delete(name);
+      else cookieJar.set(name, value);
+      return { name, expired };
+    });
+    expect.soft(responseCookies).toEqual(
+      expect.arrayContaining([
+        { name: expect.stringMatching(/session_token$/), expired: true },
+        { name: expect.stringMatching(/session_data$/), expired: true },
+      ])
+    );
+    const currentSession = await auth.handler(
+      new Request(`${baseURL}/api/auth/get-session`, {
+        headers: {
+          Cookie: [...cookieJar]
+            .map(([name, value]) => `${name}=${value}`)
+            .join('; '),
+        },
+      })
+    );
+    expect(currentSession.status).toBe(200);
+    expect(await currentSession.json()).toBeNull();
+  });
+
+  it('blocks a direct GET callback without consuming the token, then allows POST', async () => {
+    const owner = await register();
+    const other = await register('other@example.test');
+    await insertFile(owner.id);
+    await insertFile(other.id);
+    const token = await requestDeletionToken(owner);
+    const response = await auth.handler(
+      new Request(`${baseURL}/api/auth/delete-user/callback?token=${token}`, {
+        headers: { Cookie: owner.cookie },
+      })
+    );
+    expect(response.status).toBe(405);
+    expect(await response.json()).toMatchObject({
+      code: 'DELETE_ACCOUNT_REQUIRES_POST',
+    });
+    await expectUntouched([owner.id, other.id]);
+    expect(
+      await db
+        .select()
+        .from(verification)
+        .where(eq(verification.identifier, `delete-account-${token}`))
+    ).toHaveLength(1);
+    expect((await post('delete-user', { token }, owner.cookie)).status).toBe(
+      200
+    );
+    expect(mocks.prepareDeletion).toHaveBeenCalledExactlyOnceWith(owner.id);
+    expect(mocks.deleteFile).toHaveBeenCalledExactlyOnceWith(
+      `userfiles/${owner.id}/owned.txt`
+    );
+    expect(await db.select().from(user).where(eq(user.id, owner.id))).toEqual(
+      []
+    );
+    expect(
+      await db
+        .select()
+        .from(verification)
+        .where(eq(verification.identifier, `delete-account-${token}`))
+    ).toEqual([]);
+
+    mocks.prepareDeletion.mockClear();
+    mocks.deleteFile.mockClear();
+    expect(
+      (await post('delete-user', { token }, owner.cookie)).status
+    ).toBeGreaterThanOrEqual(400);
+    const replay = await post('delete-user', { token }, other.cookie);
+    expect(replay.status).toBe(404);
+    expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+    expect(mocks.prepareDeletion).not.toHaveBeenCalled();
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
+    expect(
+      await db.select().from(user).where(eq(user.id, other.id))
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(userFiles).where(eq(userFiles.userId, other.id))
+    ).toHaveLength(1);
+    const manifests = await db.select().from(accountDeletion);
+    expect(manifests).toHaveLength(1);
+    expect(manifests[0]).toMatchObject({
+      userId: owner.id,
+      status: 'completed',
+    });
+  });
+});
+
 describe('Better Auth deletion endpoints', () => {
   it.each([
     'self',
@@ -297,10 +664,11 @@ describe('Better Auth deletion endpoints', () => {
       mode === 'admin' ? await register('admin@example.test', 'admin') : null;
     await insertFile(owner.id);
     await insertPayment(owner.id, 'canceled', new Date(0));
+    let token = mode === 'self' ? await requestDeletionToken(owner) : undefined;
     const remove = () =>
       mode === 'admin'
         ? post('admin/remove-user', { userId: owner.id }, administrator!.cookie)
-        : post('delete-user', {}, owner.cookie);
+        : post('delete-user', { token }, owner.cookie);
     mocks.deleteFile.mockRejectedValueOnce(new Error('storage down'));
     const failed = await remove();
     expect(failed.status).toBe(503);
@@ -319,7 +687,25 @@ describe('Better Auth deletion endpoints', () => {
     expect(
       (await post('sign-in/email', { email: owner.email, password })).status
     ).toBe(200);
+    if (mode === 'self') {
+      const preparations = mocks.prepareDeletion.mock.calls.length;
+      const cleanups = mocks.deleteFile.mock.calls.length;
+      const replay = await remove();
+      expect(replay.status).toBe(404);
+      expect(await replay.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+      expect(mocks.prepareDeletion).toHaveBeenCalledTimes(preparations);
+      expect(mocks.deleteFile).toHaveBeenCalledTimes(cleanups);
+      expect(
+        await db.select().from(user).where(eq(user.id, owner.id))
+      ).toHaveLength(1);
+      const previousToken = token;
+      token = await requestDeletionToken(owner);
+      expect(token).not.toBe(previousToken);
+      expect(mocks.prepareDeletion).toHaveBeenCalledTimes(preparations);
+      expect(mocks.deleteFile).toHaveBeenCalledTimes(cleanups);
+    }
     expect((await remove()).status).toBe(200);
+    if (mode === 'admin') expect(mocks.send).not.toHaveBeenCalled();
     expect(
       await db.select().from(user).where(eq(user.id, owner.id))
     ).toHaveLength(0);
@@ -353,6 +739,9 @@ describe('Better Auth deletion endpoints', () => {
       mode === 'admin' ? await register('admin@example.test', 'admin') : null;
     await insertFile(owner.id);
     await insertPayment(owner.id, 'active');
+    const token =
+      mode === 'self' ? await requestDeletionToken(owner) : undefined;
+    await expectUntouched([owner.id]);
     const response =
       mode === 'admin'
         ? await post(
@@ -360,8 +749,9 @@ describe('Better Auth deletion endpoints', () => {
             { userId: owner.id },
             administrator!.cookie
           )
-        : await post('delete-user', {}, owner.cookie);
+        : await post('delete-user', { token }, owner.cookie);
     expect(response.status).toBe(409);
+    if (mode === 'admin') expect(mocks.send).not.toHaveBeenCalled();
     expect(await response.json()).toMatchObject({
       code: 'ACCOUNT_HAS_OPEN_SUBSCRIPTION',
     });

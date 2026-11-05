@@ -12,8 +12,15 @@ import type { auth } from './auth';
 export const authClient = createAuthClient({
   baseURL: getBaseUrl(),
   fetchOptions: {
-    onSuccess: ({ request }) => {
+    onSuccess: ({ request, data }) => {
       const path = new URL(request.url).pathname;
+      // Requesting a deletion email does not change the signed-in identity.
+      if (
+        path.endsWith('/api/auth/delete-user') &&
+        (data as { message?: string } | null)?.message ===
+          'Verification email sent'
+      )
+        return;
       if (
         /\/api\/auth\/(?:sign-in\/|sign-up\/|sign-out$|delete-user$|admin\/(?:impersonate-user|stop-impersonating)$)/.test(
           path

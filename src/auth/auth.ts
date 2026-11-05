@@ -1,3 +1,9 @@
+import { createAuthMiddleware } from 'better-auth/api';
+import {
+  createDeleteAccountVerification,
+  requireDeleteAccountPost,
+  finishDeleteAccountVerification,
+} from '@/auth/delete-account-verification';
 import { betterAuth } from 'better-auth/minimal';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { tanstackStartCookies } from 'better-auth/tanstack-start';
@@ -123,7 +129,7 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     // https://www.better-auth.com/docs/concepts/session-management#session-freshness
     // https://www.better-auth.com/docs/concepts/users-accounts#authentication-requirements
-    // disable freshness check for user deletion
+    // Self-service deletion requires a separate email token regardless of session age.
     freshAge: 0 /* 60 * 60 * 24 */,
   },
   emailAndPassword: {
@@ -194,8 +200,13 @@ export const auth = betterAuth({
     // https://www.better-auth.com/docs/concepts/users-accounts#delete-user
     deleteUser: {
       enabled: websiteConfig.auth?.enableDeleteAccount ?? false,
+      ...createDeleteAccountVerification(sendEmail),
       beforeDelete: async (user) => prepareAccountDeletion(user.id),
     },
+  },
+  hooks: {
+    before: createAuthMiddleware(requireDeleteAccountPost),
+    after: createAuthMiddleware(finishDeleteAccountVerification),
   },
   databaseHooks: {
     // https://www.better-auth.com/docs/concepts/database#database-hooks

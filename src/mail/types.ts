@@ -13,6 +13,7 @@ export type MailProviderName = NonNullable<
 export type EmailTemplate =
   | 'forgotPassword'
   | 'verifyEmail'
+  | 'deleteAccount'
   | 'subscribeNewsletter'
   | 'contactMessage';
 
