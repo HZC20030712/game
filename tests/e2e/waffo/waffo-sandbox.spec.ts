@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { WaffoPancake } from '@waffo/pancake-ts';
+import { createMerchantRefund } from './merchant-api';
+import { E2E_TEST_SECRET } from '../fixtures/test-data';
 import { WAFFO_SUBSCRIPTION_QUERY } from '../../../src/payment/waffo-query';
 import {
   cleanupE2EUsers,
@@ -29,9 +31,11 @@ async function currentSubscriptionStatus(orderId: string | null | undefined) {
 
 test.describe('Waffo sandbox payment', () => {
   let currentUserEmail: string | null = null;
+  let expectPaidAtCleanup = true;
 
   test.beforeEach(async ({ request }) => {
     currentUserEmail = null;
+    expectPaidAtCleanup = true;
     await cleanupE2EUsers(request);
   });
 
@@ -40,7 +44,7 @@ test.describe('Waffo sandbox payment', () => {
     // for the paid payment row instead of sleeping a fixed interval — if
     // the webhook is late, cleanup would otherwise remove the user first
     // and leave an orphan payment row polluting the local DB.
-    if (currentUserEmail) {
+    if (currentUserEmail && expectPaidAtCleanup) {
       await waitForPaidPayment(request, currentUserEmail, {
         timeoutMs: 30_000,
       });
@@ -53,36 +57,70 @@ test.describe('Waffo sandbox payment', () => {
     options: {
       paymentButton: string;
       baseURL: string;
+      planChange?: boolean;
     }
   ) {
     const billingUrl = `${options.baseURL.replace(/\/$/, '')}/settings/billing`;
     await page.waitForURL(/https:\/\/.*\.waffo\.(ai|com)\//, {
       timeout: 30_000,
     });
-    await page.getByRole('button', { name: /Continue/i }).click();
+    // The sandbox renders enabled inputs before its payment WebSocket opens.
+    // Submitting then throws InvalidStateError and leaves the order unpaid.
+    // Observe the hosted cashier's connection signal before entering card data.
+    const cashierReady = page
+      .waitForEvent('console', {
+        predicate: (message) => /^ws connected:/.test(message.text()),
+        timeout: 60_000,
+      })
+      .then(
+        () => true,
+        () => false
+      );
+    await page
+      .getByRole('button', {
+        name: options.planChange ? /Confirm|Continue/i : /Continue/i,
+      })
+      .first()
+      .click();
     const cardMethod = page.getByRole('button', {
       name: 'Credit/Debit Card',
     });
     await cardMethod.click();
     const cardNumber = page.locator('input[autocomplete="cc-number"]');
-    if (!(await cardNumber.isVisible().catch(() => false))) {
-      await page.waitForTimeout(1_000);
-      await cardMethod.click();
-    }
-    await expect(cardNumber).toBeVisible({ timeout: 30_000 });
-    // The hosted form can replace inputs after its asynchronous field events.
-    // Let each blur request settle before filling the next field.
-    for (const [autocomplete, value] of [
-      ['cc-number', '2226 9000 0000 0110'],
-      ['cc-exp', '12/29'],
-      ['cc-csc', '123'],
-      ['cc-name', 'TEST USER'],
-    ]) {
-      const field = page.locator(`input[autocomplete="${autocomplete}"]`);
-      await field.fill(value);
-      await field.press('Tab');
+    const savedCardCvv = page.getByRole('textbox', {
+      name: 'CVV',
+      exact: true,
+    });
+    await cardNumber
+      .or(savedCardCvv)
+      .filter({ visible: true })
+      .first()
+      .waitFor({
+        state: 'visible',
+        timeout: 30_000,
+      });
+    expect(await cashierReady, 'Hosted payment connection is ready').toBe(true);
+    if (await cardNumber.isVisible()) {
+      // Hosted field updates can replace inputs; settle each blur before
+      // filling the next value.
+      for (const [autocomplete, value] of [
+        ['cc-number', '2226 9000 0000 0110'],
+        ['cc-exp', '12/29'],
+        ['cc-csc', '123'],
+        ['cc-name', 'TEST USER'],
+      ]) {
+        const field = page.locator(`input[autocomplete="${autocomplete}"]`);
+        await field.fill(value);
+        await field.press('Tab');
+        await page.waitForLoadState('networkidle');
+        await expect(field).toHaveValue(value, { timeout: 10_000 });
+      }
+    } else {
+      // A plan change may offer the card saved during the first purchase.
+      await savedCardCvv.fill('123');
+      await savedCardCvv.press('Tab');
       await page.waitForLoadState('networkidle');
-      await expect(field).toHaveValue(value, { timeout: 10_000 });
+      await expect(savedCardCvv).toHaveValue('123');
     }
     const terms = page.getByRole('checkbox', {
       name: /By clicking Pay/i,
@@ -91,10 +129,13 @@ test.describe('Waffo sandbox payment', () => {
       await terms.check();
       await expect(terms).toBeChecked();
     }
-    const formIsValid = await cardNumber.evaluate(
-      (input: HTMLInputElement) => input.form?.checkValidity() ?? false
-    );
-    expect(formIsValid).toBe(true);
+    if (await cardNumber.isVisible()) {
+      expect(
+        await cardNumber.evaluate(
+          (input: HTMLInputElement) => input.form?.checkValidity() ?? false
+        )
+      ).toBe(true);
+    }
     const payButton = page.getByRole('button', {
       name: options.paymentButton,
       exact: true,
@@ -231,6 +272,261 @@ test.describe('Waffo sandbox payment', () => {
       type: 'one_time',
       sessionId: checkoutReference,
     });
+  });
+
+  test('full merchant refund revokes Lifetime access after provider confirmation', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    // A verified sandbox refund took 23 minutes to execute. Keep the callback
+    // and local user alive until the provider's asynchronous job completes.
+    test.setTimeout(40 * 60_000);
+    const user = await registerE2EUser(request);
+    currentUserEmail = user.email;
+    await loginByForm(page, user);
+    await page.goto('/pricing');
+    await page.getByTestId('pricing-card-lifetime').getByRole('button').click();
+    await completeHostedCheckout(page, {
+      paymentButton: 'Pay',
+      baseURL: baseURL ?? 'http://localhost:3018',
+    });
+    const paid = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+    });
+    const orderId = paid?.latestPayment?.id;
+    if (!orderId) throw new Error('Missing paid Waffo order');
+    type PaidOrder = {
+      onetimeOrder: {
+        testMode: boolean;
+        currency: string;
+        payments: {
+          id: string;
+          status: string;
+          amount: { display: string; currency: string };
+          pspPaymentId: string | null;
+          refundStatus: string;
+          isFullyRefunded: boolean;
+        }[];
+      };
+    };
+    async function readOrder() {
+      const result = await client.graphql.query<PaidOrder>({
+        query: `query ($id: String!) {
+          onetimeOrder(id: $id) {
+            testMode currency
+            payments { id status amount { display currency } pspPaymentId refundStatus isFullyRefunded }
+          }
+        }`,
+        variables: { id: orderId },
+      });
+      expect(result.errors ?? []).toEqual([]);
+      expect(result.data?.onetimeOrder.testMode).toBe(true);
+      return result.data!.onetimeOrder;
+    }
+    await expect
+      .poll(
+        async () =>
+          (await readOrder()).payments.some(
+            (payment) =>
+              payment.status === 'succeeded' && Boolean(payment.pspPaymentId)
+          ),
+        { timeout: 90_000 }
+      )
+      .toBe(true);
+    const order = await readOrder();
+    const payment = order.payments.find((item) => item.status === 'succeeded')!;
+    expectPaidAtCleanup = false;
+    const ticket = await createMerchantRefund({
+      paymentId: payment.id,
+      reason: 'Automated sandbox full refund verification',
+      requestedAmount: {
+        amount: payment.amount.display,
+        currency: payment.amount.currency,
+      },
+      refundTicketMerchantExternalId: `e2e-refund-${crypto.randomUUID()}`,
+    });
+    await test.info().attach('waffo-refund-identifiers.json', {
+      body: JSON.stringify({ orderId, paymentId: payment.id, ticket }),
+      contentType: 'application/json',
+    });
+    expect(['processing', 'succeeded']).toContain(ticket.status);
+    await expect
+      .poll(
+        async () => {
+          const current = (await readOrder()).payments.find(
+            (item) => item.id === payment.id
+          );
+          return {
+            status: current?.refundStatus,
+            full: current?.isFullyRefunded,
+          };
+        },
+        { timeout: 35 * 60_000, intervals: [10_000, 30_000] }
+      )
+      .toEqual({ status: 'refunded', full: true });
+    const revoked = await waitForE2EPayment(request, user.email, {
+      timeoutMs: 90_000,
+      predicate: (state) => state.latestPayment?.paid === false,
+    });
+    expect(revoked?.paymentCount).toBe(1);
+    expect(revoked?.latestPayment).toMatchObject({
+      id: orderId,
+      paid: false,
+      status: 'canceled',
+      scene: 'lifetime',
+    });
+    const access = await request.get('/api/e2e/users', {
+      params: { email: user.email, paid: 'true' },
+      headers: { 'x-e2e-secret': E2E_TEST_SECRET },
+    });
+    expect(access.ok()).toBe(true);
+    expect((await access.json()).paymentCount).toBe(0);
+  });
+
+  test('immediate plan changes replace monthly and yearly subscriptions', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const user = await registerE2EUser(request);
+    currentUserEmail = user.email;
+    await loginByForm(page, user);
+    const identityResponse = await request.get('/api/e2e/users', {
+      params: { email: user.email },
+      headers: { 'x-e2e-secret': E2E_TEST_SECRET },
+    });
+    expect(identityResponse.ok()).toBe(true);
+    const { user: identity } = await identityResponse.json();
+    const origin = baseURL ?? 'http://localhost:3018';
+    const monthly = process.env.VITE_WAFFO_PRODUCT_PRO_MONTHLY!;
+    const yearly = process.env.VITE_WAFFO_PRODUCT_PRO_YEARLY!;
+    const paymentReference = crypto.randomUUID();
+    const successUrl = (reference: string) =>
+      `${origin}/settings/payment?checkout_id=${reference}&callback=%2Fsettings%2Fbilling`;
+    // Trials cannot change plan. Create only this fixture without a trial;
+    // keep the configured products and normal application behavior unchanged.
+    const initial = await client.checkout.authenticated.create({
+      buyerIdentity: identity.id,
+      buyerEmail: user.email,
+      productId: monthly,
+      currency: 'USD',
+      withTrial: false,
+      language: 'en' as const,
+      metadata: { userId: identity.id, planId: 'pro', paymentReference },
+      orderMerchantExternalId: paymentReference,
+      successUrl: successUrl(paymentReference),
+    });
+    await page.goto(initial.checkoutUrl);
+    await completeHostedCheckout(page, {
+      paymentButton: 'Subscribe',
+      baseURL: origin,
+    });
+    const paid = await waitForE2EPayment(request, user.email, {
+      paidOnly: true,
+    });
+    let orderId = paid?.subscription?.subscriptionId;
+    if (!orderId) throw new Error('Missing active Waffo subscription');
+    expect(await currentSubscriptionStatus(orderId)).toBe('active');
+
+    for (const [productId, interval] of [
+      [yearly, 'year'],
+      [monthly, 'month'],
+    ]) {
+      const reference = crypto.randomUUID();
+      // These official fields are newer than the installed SDK's types.
+      // createSession forwards the request unchanged to checkout/create-session.
+      const changeRequest = {
+        originOrderId: orderId,
+        productId,
+        currency: 'USD',
+        changeTiming: 'immediate',
+        // Waffo requires explicit merchant pricing for an immediate downgrade.
+        ...(interval === 'month' ? { changeAmount: '1.00' } : {}),
+        withTrial: false,
+        language: 'en' as const,
+        successUrl: successUrl(reference),
+        metadata: {
+          userId: identity.id,
+          planId: 'pro',
+          paymentReference: reference,
+        },
+        orderMerchantExternalId: reference,
+      };
+      const change = await client.checkout.createSession(changeRequest);
+      const { token } = await client.auth.issueSessionToken({
+        productId,
+        buyerIdentity: identity.id,
+      });
+      const changeUrl = new URL(change.checkoutUrl);
+      changeUrl.searchParams.set('test', 'true');
+      changeUrl.hash = `token=${token}`;
+      await page.goto(changeUrl.toString());
+      await completeHostedCheckout(page, {
+        paymentButton: 'Subscribe',
+        baseURL: origin,
+        planChange: true,
+      });
+      const switched = await waitForE2EPayment(request, user.email, {
+        paidOnly: true,
+        timeoutMs: 90_000,
+        predicate: (state) =>
+          state.subscription?.priceId === productId &&
+          state.subscription?.subscriptionId !== orderId,
+      });
+      expect(switched?.paymentCount).toBe(1);
+      expect(switched?.subscription).toMatchObject({
+        priceId: productId,
+        interval,
+        status: 'active',
+        paid: true,
+      });
+      const replacementId = switched?.subscription?.subscriptionId;
+      const remote = await client.graphql.query<{
+        previous: {
+          status: string;
+          supersededByOrderId: string;
+          testMode: boolean;
+        };
+        replacement: {
+          status: string;
+          changeOriginOrderId: string;
+          testMode: boolean;
+          currentPeriodStart: string;
+          currentPeriodEnd: string;
+        };
+      }>({
+        query: `query ($old: String!, $next: String!) {
+          previous: subscriptionOrder(id: $old) { status supersededByOrderId testMode }
+          replacement: subscriptionOrder(id: $next) {
+            status changeOriginOrderId testMode currentPeriodStart currentPeriodEnd
+          }
+        }`,
+        variables: { old: orderId, next: replacementId },
+      });
+      expect(remote.errors ?? []).toEqual([]);
+      expect(remote.data?.previous).toMatchObject({
+        supersededByOrderId: replacementId,
+        testMode: true,
+      });
+      expect(['canceled', 'closed']).toContain(remote.data?.previous.status);
+      expect(remote.data?.replacement).toMatchObject({
+        status: 'active',
+        changeOriginOrderId: orderId,
+        testMode: true,
+      });
+      for (const period of ['periodStart', 'periodEnd'] as const) {
+        const local = switched?.subscription?.[period];
+        const remotePeriod =
+          period === 'periodStart'
+            ? remote.data?.replacement.currentPeriodStart
+            : remote.data?.replacement.currentPeriodEnd;
+        expect(local).not.toBeNull();
+        expect(new Date(local!).getTime()).toBe(Date.parse(remotePeriod!));
+      }
+      orderId = replacementId!;
+    }
+    await client.orders.cancelSubscription({ orderId });
   });
 
   test('payment callback does not duplicate initial subscription state', async ({

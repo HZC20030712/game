@@ -198,6 +198,58 @@ WAFFO_E2E_PORT=3028 \
   pnpm e2e:waffo
 ```
 
+## Refund and plan-change verification
+
+The lifecycle cases exercise actual Test Mode operations and webhook-backed
+local entitlements:
+
+- Full merchant refund: complete a Lifetime payment, verify the remote order is
+  in test mode, submit a full refund, wait for `refundStatus=refunded` and
+  `isFullyRefunded=true`, then verify the local row is canceled and no paid
+  entitlement remains. A ticket in `processing` is not a passing result.
+- Immediate plan changes: create a dedicated subscription with `withTrial=false`,
+  confirm monthly-to-yearly and yearly-to-monthly changes on the hosted page,
+  and verify the old/new order relationship, product, period and local access.
+  Waffo rejects changing a trial subscription. Only this fixture suppresses the
+  trial; the configured products and application defaults are unchanged.
+
+The plan-change case uses the merchant-initiated flow, which does not require
+changing product groups or enabling customer self-service. Both directions
+request `changeTiming=immediate`; the downgrade also specifies a USD 1.00
+sandbox change amount because Waffo rejects immediate downgrades without
+explicit merchant pricing or a trial. The configured monthly product must cost
+at least USD 1.00. The normal downgrade defaults to the next period. The
+short-running test does not advance the provider's billing clock or prove
+execution of a scheduled change at the next billing period.
+
+The installed SDK (0.21) lacks merchant refund and plan-change convenience
+methods. The test uses the documented signed REST refund endpoint and forwards
+plan-change fields through the SDK's existing `checkout.createSession` method.
+No dependency upgrade is required for these tests. The temporary HTTPS webhook
+must remain available until the provider operation and local assertions finish.
+The refund case allows 35 minutes for provider execution (40 minutes for the
+whole test): an observed Test Mode refund completed about 23 minutes after
+submission. Keep the tunnel running throughout. A timeout remains a failure;
+late provider completion after fixture cleanup does not prove local revocation.
+The hosted checkout helper waits for the cashier's payment-WebSocket readiness
+signal before entering card data. An enabled form alone is insufficient: the
+sandbox can throw `InvalidStateError` while that connection is still opening.
+
+Verification status as of 2026-11-05: a real monthly-to-yearly replacement and
+local entitlement handoff passed within a diagnostic run. The complete return
+to monthly has not passed. A real full refund reached provider success after
+the original test timed out; its local revocation path still needs a fresh run
+with the extended deadline. These two added cases are not recorded as passing
+end-to-end checks. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
+
+```bash
+pnpm e2e:waffo -- --grep 'merchant refund|immediate plan'
+```
+
+References: [merchant refund](https://docs.waffo.ai/api-reference/endpoints/refunds/create-refund-ticket.md),
+[plan-change checkout](https://docs.waffo.ai/api-reference/endpoints/orders/create-checkout-session.md),
+and [subscription lifecycle](https://docs.waffo.ai/features/subscriptions.md).
+
 ## Troubleshooting
 
 - The webhook route returns 404: set `VITE_PAYMENT_PROVIDER=waffo` and

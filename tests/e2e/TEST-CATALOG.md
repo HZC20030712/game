@@ -446,6 +446,19 @@ that this payment-only event leaves the activated subscription row unchanged
 and creates no duplicate payment rows. Actual period advancement is carried
 by `subscription.renewed` and covered at the provider boundary.
 
+Additional lifecycle acceptance journeys:
+
+- Complete a real Lifetime payment, issue a merchant-authenticated full refund,
+  wait for the provider's executed refund and verify the real webhook revokes
+  the local paid entitlement. An accepted refund ticket alone is insufficient.
+- Create an active subscription with `withTrial: false`, confirm an immediate
+  monthly-to-yearly plan change on Waffo's hosted page, and verify the provider
+  closes the old order and activates the replacement. Local billing must follow
+  the replacement order, product and period with only one paid entitlement.
+  Repeat yearly-to-monthly with explicit immediate timing and a USD 1.00
+  merchant change amount; the default downgrade is next-period and cannot
+  establish immediate switching in a short test run.
+
 ### Prerequisites
 
 `pnpm e2e:waffo` runs `scripts/run-waffo-e2e.ts`, which validates the
