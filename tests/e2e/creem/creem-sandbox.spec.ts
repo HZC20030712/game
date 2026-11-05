@@ -22,7 +22,12 @@ if (!creemApiKey || process.env.CREEM_DEBUG !== 'true') {
   );
 }
 
-const creem = new Creem({ apiKey: creemApiKey, serverIdx: 1 });
+const creem = new Creem({
+  apiKey: creemApiKey,
+  serverIdx: 1,
+  // CREEM_DEBUG selects the sandbox here; never log authenticated HTTP traffic.
+  debugLogger: { group() {}, groupEnd() {}, log() {} },
+});
 
 type CheckoutScenario = {
   planId: 'lifetime' | 'pro';
@@ -374,7 +379,21 @@ test.describe
         interval: 'month',
         cardNumber: '4000000000000002',
       });
+      const confirmation = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          ['creem.io', 'www.creem.io'].includes(url.hostname) &&
+          /^\/api\/payments\/checkout\/[^/]+\/confirm$/.test(url.pathname) &&
+          response.request().method() === 'POST'
+        );
+      });
       await payButton.click();
+      const response = await confirmation;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        success: false,
+        code: 'PAYMENT_DECLINED',
+      });
 
       const state = await waitForE2EPayment(request, user.email, {
         timeoutMs: 10_000,

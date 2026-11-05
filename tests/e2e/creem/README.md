@@ -174,7 +174,24 @@ pnpm e2e:creem -- --grep "monthly subscription"
 Use `CREEM_E2E_PORT` to select another isolated port; the tunnel URL and
 Dashboard webhook must target that same port.
 
+The declined-card test requires the real checkout confirmation response to
+contain `success: false` and `PAYMENT_DECLINED`, then checks that no paid D1 row
+exists. The SDK clients explicitly suppress raw HTTP debug logs because the
+SDK interprets any nonempty `CREEM_DEBUG` value as enabling credential-bearing
+request logs, including the string `false`.
+
 ## Troubleshooting
+
+If hosted navigation fails with `ERR_CONNECTION_CLOSED` or times out while
+an independent request succeeds, a system proxy can be the cause. Opt into a
+direct connection for the test browser:
+
+```bash
+CREEM_E2E_DIRECT_NETWORK=true pnpm e2e:creem
+```
+
+This adds Chromium's `--no-proxy-server` option for this suite only. The default
+keeps the browser's normal network routing; no system proxy settings change.
 
 - The checkout uses the wrong product: verify `CREEM_DEBUG=true`,
   `VITE_PAYMENT_PROVIDER=creem`, and that the product IDs are from Creem Test

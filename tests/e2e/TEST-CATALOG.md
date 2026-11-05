@@ -376,7 +376,7 @@ asynchronous webhook-backed D1 payment row.
 | 1 | Monthly subscription | Register and sign in, complete the Creem hosted monthly checkout, return through the app payment-processing route, and verify Pro + Active plus the monthly product in D1. |
 | 2 | Yearly subscription | Select yearly pricing, complete the hosted checkout, and verify Pro + Active plus the yearly product and interval in D1. |
 | 3 | Lifetime payment | Complete the hosted one-time checkout and verify Lifetime plus a completed one-time D1 payment row. |
-| 4 | Declined card | Submit Creem's declined test card and verify the checkout stays unsuccessful with no paid D1 row. |
+| 4 | Declined card | Submit Creem's declined test card, verify its real confirmation endpoint returns `success: false` and `PAYMENT_DECLINED`, and verify no paid D1 row exists. |
 | 5 | Scheduled cancellation | Cancel the created test subscription through Creem's official SDK/API and verify the `subscription.scheduled_cancel` webhook sets `cancelAtPeriodEnd` while the subscription remains active. |
 
 ### Prerequisites
