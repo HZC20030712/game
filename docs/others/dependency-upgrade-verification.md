@@ -30,6 +30,14 @@ The production suite exercises pricing interaction, real credential login,
 profile persistence, and exclusion of the local-only fixture routes. Its
 credential fixture is written only to the isolated local D1 database.
 
+The production suite fulfills only `https://client.crisp.chat/l.js` with an inert
+script so optional hosted chat availability cannot fail local Worker checks.
+Application resources, console errors and page errors remain checked. Live Crisp
+availability and widget behavior are outside this suite; application settings
+are unchanged. Both local and production Playwright configurations retain traces
+on failure, including runs with no retry. Treat traces as sensitive: they can
+contain test credentials and one-time secrets, so redact before sharing.
+
 Keep code and generated files stable while browser suites execute. Concurrent
 edits or builds can invalidate the development module graph. Run production
 preview after local development suites finish; both default local/production

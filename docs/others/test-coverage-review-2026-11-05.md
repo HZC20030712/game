@@ -2,6 +2,18 @@
 
 ## Current result
 
+| Latest check | Observed result |
+| --- | --- |
+| Full Vitest suite | 55 files, 813 tests passed |
+| Full local Playwright suite | 87 tests passed in one complete run (5.3 minutes), exit code 0 |
+| Cross-tab sign-in focused verification | Strengthened case passed 10 consecutive runs |
+| Built production Worker suite | 2 tests passed; optional Crisp loader isolated as described below |
+| Biome | Standard `pnpm lint` passed, 397 files |
+| Production build and TypeScript | Passed |
+| Locale key parity | Passed, 816 keys |
+| Knip | Passed |
+| Waffo hosted sandbox | All 7 tests passed, including full merchant refund and both plan-change directions |
+
 The expanded Waffo sandbox suite passed all seven tests in one complete run
 (13.7 minutes), including full merchant refund → real callback → local access
 revocation, and immediate monthly → yearly → monthly plan replacement. The
@@ -12,24 +24,54 @@ Real testing exposed and fixed replacement-subscription reconciliation
 (`fc60cf56`). The sandbox journeys were added in `3ef296af`, followed by cashier
 compatibility (`05d03b3c`), the correct refund entitlement assertion (`6ee25bb1`),
 and bounded read-only connection-timeout retries (`102cfdc3`). No dependency
-versions were changed. The payment result does not make the separate local and
-production browser checks below green.
+versions were changed.
 
-The follow-up `pnpm check` passed lint, all 813 unit tests, the production build
-and types. Its local browser run finished with 86 passed and one failed:
-`private-query-cache.spec.ts` timed out closing the new account's API-key secret
-dialog after a cross-tab sign-in. The click target detached during navigation.
-That failure is outside the Waffo files changed here, but this full run is not
-green. The same case passed unchanged in a focused rerun (3.8 seconds); that
-single pass does not resolve the timing failure or replace a green full run.
-Locale parity (816 keys) and Knip also passed.
+The earlier follow-up `pnpm check` passed lint, all 813 unit tests, the production
+build and types, but its local browser run finished with 86 passed and one failed.
+The cross-tab sign-in case timed out closing the new account's API-key secret
+dialog because navigation detached the click target. The original case then
+passed ten consecutive runs unchanged; the precise historical navigation cause
+was not established. Commit `71041a22` strengthens test synchronization: hold the
+receiving tab's session response, verify private controls and the old secret are
+unavailable, confirm the new identity, then create and dismiss its distinct
+one-time secret without a document reload. That stronger case passed ten
+consecutive runs. No authentication implementation change was justified by the
+observed evidence. Local failures now retain a trace even with zero retries.
 
-The built-Worker rerun finished with one passed and one failed, and the failure
-repeated with tracing enabled. Pricing interaction, credential login, profile
-save and reload assertions completed, but the browser-health assertion caught
-`ERR_CONNECTION_CLOSED` loading `https://client.crisp.chat/l.js`. The failing
-resource is the external chat script. The error was not suppressed, no unrelated
-application code was changed, and this production run is not recorded as green.
+The earlier built-Worker run failed twice on `ERR_CONNECTION_CLOSED` loading
+`https://client.crisp.chat/l.js`, after pricing, login and persisted profile
+changes completed. Commit `80eaeb65` fulfills exactly that optional external
+loader with inert JavaScript in the local production suite. It also removes the
+SSR test's broad network-error exclusion and uses the shared strict browser-health
+monitor. Both production cases passed in the resulting run (20.9 seconds).
+Application settings are unchanged; live Crisp availability and hosted widget
+behavior are outside this smoke suite. Production failures also retain a trace.
+
+The final plain `pnpm check` invocation initially stopped at lint because
+unrelated, untracked `docs/html/` artifacts were present in the shared workspace.
+This task did not modify those artifacts. The subsequent verification limited
+Biome to Git-tracked paths using the existing configuration, then executed the
+unchanged remaining `pnpm check` stages in order: `pnpm test`, `pnpm build`,
+`pnpm typecheck`, and `pnpm e2e`. Later those untracked artifacts were no longer
+present, and the ordinary `pnpm lint` command also passed (397 files). The final
+stage results are recorded separately from the initially interrupted command.
+
+That verification's browser stage finished with 86 passed and one failed in
+`account-deletion.spec.ts`: the mail-failure recovery case lost its confirmation
+button when the security page reloaded, before the intercepted deletion request
+was sent. The retained trace established the document reload, but not its cause.
+The unchanged journey then passed ten consecutive diagnostic runs, including
+account preservation and successful confirmation-link retry. Temporary navigation
+and Vite-message instrumentation was removed afterward. No account-deletion or
+authentication source was changed for this intermittent failure.
+
+The subsequent complete local browser run passed all 87 cases in 5.3 minutes,
+exited with code 0, and recorded `status: passed` with no failed tests in
+`.output/upgrade-local-results/.last-run.json`. This is the final observed suite
+result, not proof that the earlier intermittent reload can never recur. The
+retained failure trace remains useful if it does. The payment sandboxes were not
+rerun for these test-only changes; their earlier live results above and below
+apply to the unchanged payment implementation.
 
 ## Baseline result before the Waffo lifecycle follow-up
 
