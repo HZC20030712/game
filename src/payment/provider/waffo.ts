@@ -517,42 +517,38 @@ export class WaffoProvider implements PaymentProvider {
   private async updateSubscription(event: WaffoEvent): Promise<void> {
     const db = getDb();
     const orderId = event.data.orderId;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      // Read the local revision BEFORE the remote snapshot. A conflicting
-      // write requires both reads again, never a retry of a stale snapshot.
-      const [record] = await db
-        .select()
-        .from(payment)
-        .where(eq(payment.subscriptionId, orderId))
-        .limit(1);
-      if (!record) {
-        throw new Error(
-          `No payment record found for ${event.eventType}: ${orderId}`
-        );
-      }
-      if (record.status === 'canceled') return;
-      const { revoked, ...current } = await this.getSubscription(orderId);
-      const result = await db
-        .update(payment)
-        .set({
-          ...current,
-          // A refund revokes this order until manually resolved. Ordinary
-          // lifecycle events must never turn paid=false back into paid=true.
-          paid: record.paid && !revoked,
-          updatedAt: new Date(
-            Math.max(Date.now(), record.updatedAt.getTime() + 1)
-          ),
-        })
-        .where(
-          and(
-            eq(payment.id, record.id),
-            eq(payment.updatedAt, record.updatedAt)
-          )
-        )
-        .returning({ id: payment.id });
-      if (result.length > 0) return;
+    // Read the local revision BEFORE the remote snapshot. If another event
+    // writes first, fail so Waffo redelivers and both reads happen again.
+    const [record] = await db
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, orderId))
+      .limit(1);
+    if (!record) {
+      throw new Error(
+        `No payment record found for ${event.eventType}: ${orderId}`
+      );
     }
-    throw new Error(`Concurrent Waffo subscription updates: ${orderId}`);
+    if (record.status === 'canceled') return;
+    const { revoked, ...current } = await this.getSubscription(orderId);
+    const result = await db
+      .update(payment)
+      .set({
+        ...current,
+        // A refund revokes this order until manually resolved. Ordinary
+        // lifecycle events must never turn paid=false back into paid=true.
+        paid: record.paid && !revoked,
+        updatedAt: new Date(
+          Math.max(Date.now(), record.updatedAt.getTime() + 1)
+        ),
+      })
+      .where(
+        and(eq(payment.id, record.id), eq(payment.updatedAt, record.updatedAt))
+      )
+      .returning({ id: payment.id });
+    if (result.length === 0) {
+      throw new Error(`Concurrent Waffo subscription update: ${orderId}`);
+    }
   }
 
   private async cancelSubscription(event: WaffoEvent): Promise<void> {

@@ -270,8 +270,8 @@ The SQLite concurrency tests still mock remote responses.
 
 Each update reads the local row before querying Waffo, then updates only if its
 `updatedAt` revision still matches. Revisions advance by at least 1 ms. A conflict
-requires another local read and another provider query; three conflicts return a
-failure for webhook retry. Event timestamps and delivery order are not used as
+fails the webhook so Waffo redelivers it, which repeats the local read and the
+provider query. Event timestamps and delivery order are not used as
 subscription versions. This protects against overlapping handlers; convergence
 also depends on the provider query exposing current state and successful retries.
 

@@ -228,7 +228,9 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     await started.promise;
     await dispatch(restrictiveEvent);
     stale.resolve(snapshot());
-    await updating;
+    await expect(updating).rejects.toThrow(
+      'Failed to handle Waffo webhook event'
+    );
     await dispatch('subscription.activated');
     await dispatch('subscription.recovered');
     expect(await row()).toMatchObject({
@@ -240,7 +242,7 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     expect(sendPaymentNotification).not.toHaveBeenCalled();
   });
 
-  test('same-clock concurrent updates refetch the provider after a revision conflict', async () => {
+  test('a revision conflict fails the event so its redelivery refetches', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
     const started = deferred<void>();
     const stale = deferred<ReturnType<typeof snapshot>>();
@@ -260,7 +262,8 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     );
     await dispatch('subscription.plan_changed');
     stale.resolve(snapshot());
-    await first;
+    await expect(first).rejects.toThrow('Failed to handle Waffo webhook event');
+    await dispatch('subscription.renewed');
     expect(await row()).toMatchObject({
       price_id: 'PROD_yearly',
       interval: 'year',
@@ -460,14 +463,14 @@ describe('Waffo reconciliation with signed events and persisted state', () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  test('repeated conflicts are bounded and return failure for provider retry', async () => {
+  test('a revision conflict returns failure for provider retry', async () => {
     mocks.update.mockReturnValue({
       set: () => ({ where: () => ({ returning: async () => [] }) }),
     });
     await expect(dispatch('subscription.renewed')).rejects.toThrow(
       'Failed to handle Waffo webhook event'
     );
-    expect(mocks.query).toHaveBeenCalledTimes(3);
+    expect(mocks.query).toHaveBeenCalledTimes(1);
     expect((await row()).updated_at).toBe(1);
   });
 });
