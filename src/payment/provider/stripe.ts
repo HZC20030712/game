@@ -710,14 +710,7 @@ export class StripeProvider implements PaymentProvider {
     invoice: Stripe.Invoice,
     paymentRecord: Payment
   ): Promise<void> {
-    const subscriptionId =
-      this.extractSubscriptionId(invoice) ?? paymentRecord.subscriptionId;
-    if (!subscriptionId) throw new Error('Missing Stripe subscription ID');
-    const current = await this.syncSubscription(
-      subscriptionId,
-      paymentRecord,
-      invoice
-    );
+    const current = await this.syncSubscription(paymentRecord, invoice);
     if (
       current &&
       (current.status === 'active' || current.status === 'trialing')
@@ -752,38 +745,41 @@ export class StripeProvider implements PaymentProvider {
     );
   }
 
+  private async findSubscriptionRecord(
+    subscriptionId: string
+  ): Promise<Payment | undefined> {
+    const records = await getDb()
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, subscriptionId))
+      .orderBy(desc(payment.createdAt))
+      .limit(1);
+    return records[0];
+  }
+
   /**
-   * Read the current provider state, then compare-and-swap the local revision.
-   * A concurrent write requires a fresh Stripe read, not a stale snapshot retry.
-   * updatedAt advances by at least 1ms, including writes within the same clock tick.
+   * Sync an existing subscription row with the current Stripe state.
+   * Terminal rows are left unchanged (an invoice is still recorded). Writes
+   * compare-and-swap on updatedAt; after a conflict the same row is re-read
+   * and Stripe is read again, never retrying a stale snapshot. updatedAt
+   * advances by at least 1ms, including writes within the same clock tick.
    */
   private async syncSubscription(
-    subscriptionId: string,
-    initial?: Payment,
-    invoice?: Stripe.Invoice,
-    { ignoreMissing = false }: { ignoreMissing?: boolean } = {}
+    initial: Payment,
+    invoice?: Stripe.Invoice
   ): Promise<Stripe.Subscription | null> {
     const db = getDb();
+    const subscriptionId = initial.subscriptionId;
+    if (!subscriptionId) throw new Error('Missing Stripe subscription ID');
+    let record: Payment | undefined = initial;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const record =
-        attempt === 0 && initial
-          ? initial
-          : (
-              await db
-                .select()
-                .from(payment)
-                .where(eq(payment.subscriptionId, subscriptionId))
-                .orderBy(desc(payment.createdAt))
-                .limit(1)
-            )[0];
-      if (!record) {
-        if (ignoreMissing) {
-          this.logMissingSubscriptionRecord(subscriptionId);
-          return null;
-        }
-        throw new Error(
-          `No payment record for Stripe subscription ${subscriptionId}`
-        );
+      if (attempt > 0) {
+        [record] = await db
+          .select()
+          .from(payment)
+          .where(eq(payment.id, initial.id))
+          .limit(1);
+        if (!record) throw new Error(`Payment record ${initial.id} vanished`);
       }
       if (
         record.status === 'canceled' ||
@@ -1045,9 +1041,12 @@ export class StripeProvider implements PaymentProvider {
   private async onUpdateSubscription(
     stripeSubscription: Stripe.Subscription
   ): Promise<void> {
-    await this.syncSubscription(stripeSubscription.id, undefined, undefined, {
-      ignoreMissing: true,
-    });
+    const record = await this.findSubscriptionRecord(stripeSubscription.id);
+    if (!record) {
+      this.logMissingSubscriptionRecord(stripeSubscription.id);
+      return;
+    }
+    await this.syncSubscription(record);
   }
 
   /**
