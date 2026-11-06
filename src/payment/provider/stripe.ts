@@ -759,78 +759,63 @@ export class StripeProvider implements PaymentProvider {
 
   /**
    * Sync an existing subscription row with the current Stripe state.
-   * Terminal rows are left unchanged (an invoice is still recorded). Writes
-   * compare-and-swap on updatedAt; after a conflict the same row is re-read
-   * and Stripe is read again, never retrying a stale snapshot. updatedAt
+   * Terminal rows are left unchanged (an invoice is still recorded). The write
+   * compare-and-swaps on updatedAt; if another event wrote first, throw so
+   * Stripe redelivers this event and it re-reads both sides. updatedAt
    * advances by at least 1ms, including writes within the same clock tick.
    */
   private async syncSubscription(
-    initial: Payment,
+    record: Payment,
     invoice?: Stripe.Invoice
   ): Promise<Stripe.Subscription | null> {
     const db = getDb();
-    const subscriptionId = initial.subscriptionId;
+    const subscriptionId = record.subscriptionId;
     if (!subscriptionId) throw new Error('Missing Stripe subscription ID');
-    let record: Payment | undefined = initial;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) {
-        [record] = await db
-          .select()
-          .from(payment)
-          .where(eq(payment.id, initial.id))
-          .limit(1);
-        if (!record) throw new Error(`Payment record ${initial.id} vanished`);
-      }
-      if (
-        record.status === 'canceled' ||
-        record.status === 'incomplete_expired'
-      ) {
-        if (invoice) await this.recordTerminalInvoice(record, invoice);
-        return null;
-      }
-
-      const current = await this.stripe.subscriptions.retrieve(subscriptionId);
-      const priceId = current.items.data[0]?.price.id;
-      if (!priceId)
-        throw new Error(`Stripe subscription ${subscriptionId} has no price`);
-      const updated = await db
-        .update(payment)
-        .set({
-          priceId,
-          interval: this.mapStripeIntervalToPlanInterval(current),
-          status: this.mapSubscriptionStatusToPaymentStatus(current.status),
-          periodStart: this.getPeriodStart(current),
-          periodEnd: this.getPeriodEnd(current),
-          cancelAtPeriodEnd: current.cancel_at_period_end,
-          trialStart: current.trial_start
-            ? new Date(current.trial_start * 1000)
-            : null,
-          trialEnd: current.trial_end
-            ? new Date(current.trial_end * 1000)
-            : null,
-          ...(invoice
-            ? {
-                invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
-                paid: true,
-              }
-            : {}),
-          updatedAt: new Date(
-            Math.max(Date.now(), record.updatedAt.getTime() + 1)
-          ),
-        })
-        .where(
-          and(
-            eq(payment.id, record.id),
-            eq(payment.updatedAt, record.updatedAt)
-          )
-        )
-        .returning({ id: payment.id });
-      if (updated.length > 0) return current;
+    if (
+      record.status === 'canceled' ||
+      record.status === 'incomplete_expired'
+    ) {
+      if (invoice) await this.recordTerminalInvoice(record, invoice);
+      return null;
     }
-    // Let Stripe retry after contention or a transient database failure.
-    throw new Error(
-      `Concurrent Stripe subscription updates: ${subscriptionId}`
-    );
+
+    const current = await this.stripe.subscriptions.retrieve(subscriptionId);
+    const priceId = current.items.data[0]?.price.id;
+    if (!priceId)
+      throw new Error(`Stripe subscription ${subscriptionId} has no price`);
+    const updated = await db
+      .update(payment)
+      .set({
+        priceId,
+        interval: this.mapStripeIntervalToPlanInterval(current),
+        status: this.mapSubscriptionStatusToPaymentStatus(current.status),
+        periodStart: this.getPeriodStart(current),
+        periodEnd: this.getPeriodEnd(current),
+        cancelAtPeriodEnd: current.cancel_at_period_end,
+        trialStart: current.trial_start
+          ? new Date(current.trial_start * 1000)
+          : null,
+        trialEnd: current.trial_end ? new Date(current.trial_end * 1000) : null,
+        ...(invoice
+          ? {
+              invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+              paid: true,
+            }
+          : {}),
+        updatedAt: new Date(
+          Math.max(Date.now(), record.updatedAt.getTime() + 1)
+        ),
+      })
+      .where(
+        and(eq(payment.id, record.id), eq(payment.updatedAt, record.updatedAt))
+      )
+      .returning({ id: payment.id });
+    if (updated.length === 0) {
+      throw new Error(
+        `Concurrent Stripe subscription update: ${subscriptionId}`
+      );
+    }
+    return current;
   }
 
   /**

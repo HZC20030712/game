@@ -150,14 +150,15 @@ periods, and cleared trial dates come from that fresh response.
 The local row is read before the provider request. Writes compare its `updatedAt`
 value and advance it by at least one millisecond, even within the same clock tick.
 If another webhook changed the row while the request was running, the handler
-reads the row and Stripe subscription again. After three conflicts it fails for
-provider retry rather than applying an older response. This is a local concurrency
+fails so Stripe redelivers the event, which then reads the row and Stripe
+subscription again instead of applying an older response. This is a local concurrency
 revision; it does not use Stripe's second-resolution `event.created` for ordering.
 
 A signed `customer.subscription.deleted` event records terminal cancellation and
 advances the same revision. Canceled and incomplete-expired subscriptions are not
-reactivated under the same subscription ID. Missing rows and provider read failures
-are retried, so lifecycle events delivered before checkout are not silently lost.
+reactivated under the same subscription ID. Subscription update and delete
+events without a local row are logged and acknowledged: checkout creates the row
+from a fresh Stripe read, so no state is lost. Provider read failures are retried.
 Duplicate events may trigger another current-state read, but do not replay the
 one-time purchase notification or restore refunded Lifetime access.
 

@@ -1031,7 +1031,7 @@ describe('Stripe provider lifecycle', () => {
         subscription({ status: 'canceled' })
       );
       release(subscription());
-      await pending;
+      await expect(pending).rejects.toThrow('Failed to handle webhook event');
       const row = (await client.execute('SELECT status,paid FROM payment'))
         .rows[0];
       expect(row.status).toBe('canceled');
@@ -1043,7 +1043,7 @@ describe('Stripe provider lifecycle', () => {
     }
   });
 
-  test('concurrent same-second events refetch after a lost compare-and-swap', async () => {
+  test('a lost compare-and-swap fails the event so its redelivery refetches', async () => {
     const { client, db } = await createSubscriptionDatabase();
     try {
       dbMocks.select.mockImplementation(db.select.bind(db));
@@ -1078,7 +1078,8 @@ describe('Stripe provider lifecycle', () => {
       await started;
       await dispatch(provider, 'customer.subscription.updated', subscription());
       release(subscription());
-      await older;
+      await expect(older).rejects.toThrow('Failed to handle webhook event');
+      await dispatch(provider, 'customer.subscription.updated', subscription());
       const row = (
         await client.execute(
           'SELECT status,price_id,interval,updated_at FROM payment'
