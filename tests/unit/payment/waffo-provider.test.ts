@@ -77,6 +77,7 @@ vi.mock('@/lib/price-plan', () => ({
   })),
 }));
 
+import { findPriceInPlan } from '@/lib/price-plan';
 import { WaffoProvider } from '@/payment/provider/waffo';
 import { sendPaymentNotification } from '@/notification';
 
@@ -165,6 +166,28 @@ describe('Waffo provider boundary', () => {
       productId: 'PROD_monthly',
       successUrl: 'https://example.com/settings/billing',
     });
+  });
+
+  test('shows the Waffo promotion code field when the price allows it', async () => {
+    vi.mocked(findPriceInPlan).mockReturnValueOnce({
+      type: 'subscription',
+      priceId: 'PROD_monthly',
+      amount: 990,
+      currency: 'USD',
+      allowPromotionCode: true,
+    } as ReturnType<typeof findPriceInPlan>);
+    const provider = new WaffoProvider();
+
+    await provider.createCheckout({
+      planId: 'pro',
+      priceId: 'PROD_monthly',
+      customerEmail: 'buyer@example.com',
+      metadata: { userId: 'user_123' },
+    });
+
+    expect(mocks.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ allowPromotionCodes: true })
+    );
   });
 
   test('maps the site locale and resolved theme to the Waffo checkout', async () => {

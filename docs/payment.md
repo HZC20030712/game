@@ -37,6 +37,25 @@ The checkout is always hosted by the payment provider, so language and theme fol
 - **Creem** — the checkout auto-detects the browser language (42 languages, switchable on the page); there is no locale parameter. The template appends the site's resolved theme as `?theme=dark|light` to the checkout URL; without it the store default theme is used.
 - **Waffo** — the site locale is mapped to the checkout `language` (`en` → `en`, `zh` → `zh-Hans`; customers can still switch on the page) and the site's resolved theme is passed as `darkMode` (`true`/`false`, omit → store default).
 
+### Promotion codes
+
+A price with `allowPromotionCode: true` in `src/config/payment.ts` shows a code
+entry field on the hosted checkout. The template enables it for every paid price
+(Pro monthly, Pro yearly and Lifetime); remove the flag from a price to hide the
+field.
+
+- **Stripe** — maps to `allow_promotion_codes`. Codes are Stripe promotion codes
+  backed by a coupon. A fully discounted one-time order has no PaymentIntent; a
+  fully discounted first subscription period still collects a card for renewals.
+- **Waffo** — maps to `allowPromotionCodes` (SDK 0.27+). Buyers can enter a
+  coupon's own code or one of its promotion codes. A $0.00 order still passes
+  through the hosted payment step.
+- **Creem** — not wired; the flag is ignored.
+
+Webhook handling does not depend on the discount: the payment row records the
+list price ID and becomes paid when the provider confirms the (possibly $0)
+charge.
+
 ### Module layout
 
 | Path | Purpose |

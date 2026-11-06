@@ -155,6 +155,8 @@ export class WaffoProvider implements PaymentProvider {
         ...(language ? { language } : {}),
         ...(withTrial !== undefined ? { withTrial } : {}),
         ...(darkMode !== undefined ? { darkMode } : {}),
+        // Waffo defaults to no code entry field for API-key sessions.
+        ...(price.allowPromotionCode ? { allowPromotionCodes: true } : {}),
       });
 
       return {

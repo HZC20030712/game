@@ -95,6 +95,7 @@ export function createPaymentConfig(
               amount: 990,
               currency: 'USD',
               interval: 'month',
+              allowPromotionCode: true,
             },
             {
               type: 'subscription',
@@ -102,6 +103,7 @@ export function createPaymentConfig(
               amount: 9900,
               currency: 'USD',
               interval: 'year',
+              allowPromotionCode: true,
             },
           ],
           isFree: false,
