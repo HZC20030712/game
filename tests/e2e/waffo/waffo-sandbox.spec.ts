@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { WaffoPancake } from '@waffo/pancake-ts';
+import {
+  CouponDiscountType,
+  CouponDuration,
+  WaffoPancake,
+} from '@waffo/pancake-ts';
 import { createMerchantRefund } from './merchant-api';
 import { E2E_TEST_SECRET } from '../fixtures/test-data';
 import { WAFFO_SUBSCRIPTION_QUERY } from '../../../src/payment/waffo-query';
@@ -29,9 +33,49 @@ async function currentSubscriptionStatus(orderId: string | null | undefined) {
   return status;
 }
 
+type DiscountKind = 'zero' | 'half';
+
+async function waffoStoreId() {
+  const result = await client.graphql.query<{
+    onetimeProduct: { storeId: string } | null;
+  }>({
+    query: 'query ($id: String!) { onetimeProduct(id: $id) { storeId } }',
+    variables: { id: process.env.VITE_WAFFO_PRODUCT_LIFETIME },
+  });
+  const storeId = result.data?.onetimeProduct?.storeId;
+  if (!storeId) throw new Error('Waffo Lifetime product store was not found');
+  return storeId;
+}
+
 test.describe('Waffo sandbox payment', () => {
   let currentUserEmail: string | null = null;
   let expectPaidAtCleanup = true;
+  const couponIds: string[] = [];
+
+  /** One single-use code per checkout, removed after the suite. */
+  async function createPromotionCode(kind: DiscountKind) {
+    const suffix =
+      `${Date.now().toString(36)}${couponIds.length}`.toUpperCase();
+    const { coupon } = await client.coupons.create({
+      storeId: await waffoStoreId(),
+      name: `E2E ${kind} ${suffix}`,
+      code: `E2E${kind.toUpperCase()}${suffix}`,
+      discount: {
+        type: CouponDiscountType.Percentage,
+        percentOff: kind === 'zero' ? 100 : 50,
+      },
+      duration: CouponDuration.Once,
+      maxRedemptions: 1,
+    });
+    couponIds.push(coupon.id);
+    return coupon.code;
+  }
+
+  test.afterAll(async () => {
+    for (const id of couponIds) {
+      await client.coupons.deactivate({ id }).catch(() => undefined);
+    }
+  });
 
   test.beforeEach(async ({ request }) => {
     currentUserEmail = null;
@@ -58,6 +102,7 @@ test.describe('Waffo sandbox payment', () => {
       paymentButton: string;
       baseURL: string;
       planChange?: boolean;
+      promotionCode?: string;
     }
   ) {
     const billingUrl = `${options.baseURL.replace(/\/$/, '')}/settings/billing`;
@@ -76,6 +121,16 @@ test.describe('Waffo sandbox payment', () => {
         () => true,
         () => false
       );
+    if (options.promotionCode) {
+      await page.getByRole('button', { name: 'Add promotion code' }).click();
+      const codeInput = page.getByRole('textbox', { name: 'Promotion code' });
+      await codeInput.pressSequentially(options.promotionCode);
+      await page
+        .getByRole('button', { name: 'Apply', exact: true })
+        .filter({ visible: true })
+        .click();
+      await expect(codeInput).toBeHidden({ timeout: 30_000 });
+    }
     await page
       .getByRole('button', {
         name: options.planChange ? /Confirm|Continue/i : /Continue/i,
@@ -279,6 +334,72 @@ test.describe('Waffo sandbox payment', () => {
       sessionId: checkoutReference,
     });
   });
+
+  for (const kind of ['zero', 'half'] as const) {
+    test(`${kind === 'zero' ? 'zero-cost' : 'partially discounted'} lifetime purchase is paid`, async ({
+      page,
+      request,
+      baseURL,
+    }) => {
+      const promotionCode = await createPromotionCode(kind);
+      const user = await registerE2EUser(request);
+      currentUserEmail = user.email;
+      await loginByForm(page, user);
+      await page.goto('/pricing');
+      await page
+        .getByTestId('pricing-card-lifetime')
+        .getByRole('button')
+        .click();
+      const checkoutReference = await completeHostedCheckout(page, {
+        paymentButton: 'Pay',
+        baseURL: baseURL ?? 'http://localhost:3018',
+        promotionCode,
+      });
+      const state = await waitForE2EPayment(request, user.email, {
+        paidOnly: true,
+        predicate: (current) => current.latestPayment?.scene === 'lifetime',
+      });
+      expect(state?.latestPayment).toMatchObject({
+        paid: true,
+        scene: 'lifetime',
+        status: 'completed',
+        type: 'one_time',
+        sessionId: checkoutReference,
+      });
+    });
+
+    test(`${kind === 'zero' ? 'zero-cost first period' : 'partially discounted'} monthly subscription is paid`, async ({
+      page,
+      request,
+      baseURL,
+    }) => {
+      const promotionCode = await createPromotionCode(kind);
+      const user = await registerE2EUser(request);
+      currentUserEmail = user.email;
+      await loginByForm(page, user);
+      await page.goto('/pricing');
+      await page.waitForTimeout(1_500);
+      await page.getByTestId('pricing-card-pro').getByRole('button').click();
+      const checkoutReference = await completeHostedCheckout(page, {
+        paymentButton: 'Subscribe',
+        baseURL: baseURL ?? 'http://localhost:3018',
+        promotionCode,
+      });
+      const state = await waitForE2EPayment(request, user.email, {
+        paidOnly: true,
+        predicate: (current) => current.subscription?.interval === 'month',
+      });
+      expect(state?.latestPayment).toMatchObject({
+        interval: 'month',
+        paid: true,
+        scene: 'subscription',
+        status: await currentSubscriptionStatus(
+          state?.subscription?.subscriptionId
+        ),
+        sessionId: checkoutReference,
+      });
+    });
+  }
 
   test('full merchant refund revokes Lifetime access after provider confirmation', async ({
     page,

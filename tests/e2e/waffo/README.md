@@ -178,7 +178,11 @@ pnpm e2e:waffo
 
 The suite covers monthly and yearly subscriptions (trial if the sandbox
 product enables one), Lifetime checkout, webhook-backed Billing state, and
-the accompanying payment event. To run one scenario:
+the accompanying payment event. It also applies one-use 100% and 50% promotion
+codes to Lifetime and to the first monthly subscription period; the suite
+creates those coupons through the SDK and deactivates them afterwards. The
+store webhook must subscribe to `subscription.plan_changed` for the plan-change
+scenario. To run one scenario:
 
 Waffo sandbox payment processing and webhook delivery can take several
 minutes. The suite keeps each test user until the hosted success page and

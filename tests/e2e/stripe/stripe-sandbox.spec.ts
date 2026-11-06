@@ -29,6 +29,7 @@ type CheckoutScenario = {
   openPortal?: boolean;
   cardNumber?: string;
   zeroCostPromotionCode?: string;
+  promotionCode?: string;
 };
 
 type CheckoutArtifacts = {
@@ -180,15 +181,24 @@ async function fillStripeCheckout(
   const saveWithLink = page.locator('input[name="enableStripePass"]');
   if (await saveWithLink.isVisible()) await saveWithLink.uncheck();
 
-  if (scenario.zeroCostPromotionCode) {
+  const promotionCode =
+    scenario.zeroCostPromotionCode ?? scenario.promotionCode;
+  if (promotionCode) {
     await page
       .locator('input[name="promotionCode"]')
       .filter({ visible: true })
-      .fill(scenario.zeroCostPromotionCode);
+      .fill(promotionCode);
     await page
       .getByRole('button', { name: /^apply$/i })
       .filter({ visible: true })
       .click();
+  }
+  if (scenario.promotionCode) {
+    // A partial discount keeps a non-zero total, so the card is still required.
+    await expect(page.locator('input[name="promotionCode"]')).toBeHidden();
+  }
+
+  if (scenario.zeroCostPromotionCode) {
     await expect(
       page.getByRole('textbox', { name: /card number/i })
     ).toBeHidden();
@@ -298,6 +308,27 @@ test.describe('Stripe sandbox payment flows', () => {
   let zeroCostCouponId: string | undefined;
   let zeroCostPromotionCodeId: string | undefined;
   let zeroCostPromotionCode: string | undefined;
+  let partialCouponId: string | undefined;
+  let partialPromotionCodeId: string | undefined;
+  let partialPromotionCode: string | undefined;
+  const subscriptionCouponIds: string[] = [];
+
+  /** A single-use code for one subscription checkout, removed after the suite. */
+  async function createSubscriptionPromotionCode(percentOff: number) {
+    const suffix = `${Date.now().toString(36)}${subscriptionCouponIds.length}`;
+    const coupon = await stripe.coupons.create({
+      duration: 'once',
+      name: `E2E subscription ${percentOff}% ${suffix}`,
+      percent_off: percentOff,
+    });
+    subscriptionCouponIds.push(coupon.id);
+    const promotionCode = await stripe.promotionCodes.create({
+      code: `E2ESUB${percentOff}${suffix}`.toUpperCase(),
+      coupon: coupon.id,
+      max_redemptions: 1,
+    });
+    return promotionCode.code;
+  }
 
   test.beforeAll(async ({ request }) => {
     await cleanupStripeE2ECustomers();
@@ -317,6 +348,20 @@ test.describe('Stripe sandbox payment flows', () => {
     zeroCostCouponId = coupon.id;
     zeroCostPromotionCodeId = promotionCode.id;
     zeroCostPromotionCode = promotionCode.code;
+
+    const partialCoupon = await stripe.coupons.create({
+      duration: 'once',
+      name: `E2E partial ${suffix}`,
+      percent_off: 50,
+    });
+    const partialCode = await stripe.promotionCodes.create({
+      code: `E2EHALF${suffix}`,
+      coupon: partialCoupon.id,
+      max_redemptions: 1,
+    });
+    partialCouponId = partialCoupon.id;
+    partialPromotionCodeId = partialCode.id;
+    partialPromotionCode = partialCode.code;
   });
 
   test.afterEach(async ({ request }) => {
@@ -336,6 +381,17 @@ test.describe('Stripe sandbox payment flows', () => {
     }
     if (zeroCostCouponId) {
       await stripe.coupons.del(zeroCostCouponId);
+    }
+    if (partialPromotionCodeId) {
+      await stripe.promotionCodes.update(partialPromotionCodeId, {
+        active: false,
+      });
+    }
+    if (partialCouponId) {
+      await stripe.coupons.del(partialCouponId);
+    }
+    for (const id of subscriptionCouponIds) {
+      await stripe.coupons.del(id).catch(() => undefined);
     }
   });
 
@@ -510,6 +566,90 @@ test.describe('Stripe sandbox payment flows', () => {
       type: 'one_time',
     });
   });
+
+  test('completes a partially discounted lifetime payment', async ({
+    page,
+    request,
+  }) => {
+    if (!partialPromotionCode) {
+      throw new Error('Stripe partial promotion code was not created');
+    }
+    const user = await registerE2EUser(request, {
+      email: `e2e-stripe-half-${Date.now()}@example.test`,
+    });
+    paidEmails.add(user.email);
+
+    const artifacts = await completeStripeCheckout(page, user, {
+      planId: 'lifetime',
+      expectedPriceId: process.env.VITE_STRIPE_PRICE_LIFETIME ?? '',
+      promotionCode: partialPromotionCode,
+    });
+    if (!artifacts.sessionId) {
+      throw new Error('Stripe discounted session id was not returned');
+    }
+    const session = await stripe.checkout.sessions.retrieve(
+      artifacts.sessionId
+    );
+    expect(session.payment_status).toBe('paid');
+    expect(session.amount_total).toBeGreaterThan(0);
+    expect(session.amount_total).toBeLessThan(session.amount_subtotal ?? 0);
+
+    const state = await waitForPaidSnapshot(request, user.email);
+    expect(state.latestPayment).toMatchObject({
+      paid: true,
+      priceId: process.env.VITE_STRIPE_PRICE_LIFETIME,
+      scene: 'lifetime',
+      sessionId: artifacts.sessionId,
+      status: 'completed',
+      type: 'one_time',
+    });
+  });
+
+  for (const percentOff of [100, 50]) {
+    test(`completes a monthly subscription with a ${percentOff}% first-period discount`, async ({
+      page,
+      request,
+    }) => {
+      const promotionCode = await createSubscriptionPromotionCode(percentOff);
+      const user = await registerE2EUser(request, {
+        email: `e2e-stripe-sub${percentOff}-${Date.now()}@example.test`,
+      });
+      paidEmails.add(user.email);
+
+      const artifacts = await completeStripeCheckout(page, user, {
+        planId: 'pro',
+        expectedPriceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY ?? '',
+        interval: 'month',
+        promotionCode,
+      });
+      if (!artifacts.subscriptionId) {
+        throw new Error('Stripe discounted subscription was not returned');
+      }
+      const subscription = await stripe.subscriptions.retrieve(
+        artifacts.subscriptionId,
+        { expand: ['latest_invoice'] }
+      );
+      const invoice = subscription.latest_invoice as Stripe.Invoice;
+      expect(invoice.status).toBe('paid');
+      if (percentOff === 100) {
+        expect(invoice.amount_paid).toBe(0);
+      } else {
+        expect(invoice.amount_paid).toBeGreaterThan(0);
+        expect(invoice.amount_paid).toBeLessThan(invoice.subtotal);
+      }
+
+      const state = await waitForPaidSnapshot(request, user.email);
+      expect(state.latestPayment).toMatchObject({
+        interval: 'month',
+        paid: true,
+        priceId: process.env.VITE_STRIPE_PRICE_PRO_MONTHLY,
+        scene: 'subscription',
+        status: 'active',
+        subscriptionId: artifacts.subscriptionId,
+        type: 'subscription',
+      });
+    });
+  }
 
   test('rejects a declined card without creating a paid payment row', async ({
     page,

@@ -130,6 +130,14 @@ enum. This read-only case does not require a webhook tunnel. It protects the
 examples and webhook payloads. Local signed-event tests cover all four query
 refund states (`none`, `pending`, `failed`, `refunded`).
 
+### Hosted checkout promotion codes
+
+Stripe and Waffo sandbox suites apply a one-use promotion code on the hosted
+checkout for four journeys: Lifetime at 100% off ($0) and 50% off, and the first
+monthly subscription period at 100% off and 50% off. Each journey must return to
+Billing with one paid payment row for the list price; Stripe checks also confirm
+the discounted provider total. Codes are created and removed by the suite.
+
 ## Local service binding contracts
 
 `service-bindings.spec.ts` runs a fixed, secret-protected local Worker scenario:
