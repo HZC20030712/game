@@ -761,7 +761,7 @@ export class StripeProvider implements PaymentProvider {
     subscriptionId: string,
     initial?: Payment,
     invoice?: Stripe.Invoice,
-    eventSubscription?: Stripe.Subscription
+    { ignoreMissing = false }: { ignoreMissing?: boolean } = {}
   ): Promise<Stripe.Subscription | null> {
     const db = getDb();
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -777,8 +777,8 @@ export class StripeProvider implements PaymentProvider {
                 .limit(1)
             )[0];
       if (!record) {
-        if (eventSubscription) {
-          await this.handleMissingSubscriptionRecord(eventSubscription);
+        if (ignoreMissing) {
+          this.logMissingSubscriptionRecord(subscriptionId);
           return null;
         }
         throw new Error(
@@ -1045,44 +1045,20 @@ export class StripeProvider implements PaymentProvider {
   private async onUpdateSubscription(
     stripeSubscription: Stripe.Subscription
   ): Promise<void> {
-    await this.syncSubscription(
-      stripeSubscription.id,
-      undefined,
-      undefined,
-      stripeSubscription
-    );
+    await this.syncSubscription(stripeSubscription.id, undefined, undefined, {
+      ignoreMissing: true,
+    });
   }
 
   /**
-   * A subscription created by this app may arrive before its checkout row:
-   * retry. Subscriptions from other products sharing the Stripe account (or
-   * created in the Dashboard) can never get a row, so acknowledge them.
-   * Ownership lookup errors propagate so Stripe retries instead of dropping.
+   * Subscription events may arrive before checkout.session.completed creates
+   * the row. Row creation reads the current subscription from Stripe, so an
+   * event without a row can be acknowledged without losing state.
    */
-  private async handleMissingSubscriptionRecord(
-    stripeSubscription: Stripe.Subscription
-  ): Promise<void> {
-    const customerId =
-      typeof stripeSubscription.customer === 'string'
-        ? stripeSubscription.customer
-        : stripeSubscription.customer?.id;
-    let owned = Boolean(stripeSubscription.metadata?.userId);
-    if (!owned && customerId) {
-      const [owner] = await getDb()
-        .select({ id: user.id })
-        .from(user)
-        .where(eq(user.customerId, customerId))
-        .limit(1);
-      owned = Boolean(owner);
-    }
-    if (owned) {
-      throw new Error(
-        `No payment record for Stripe subscription ${stripeSubscription.id}`
-      );
-    }
+  private logMissingSubscriptionRecord(subscriptionId: string): void {
     logOperationalEvent.info(
-      'Ignored event for a Stripe subscription not created by this app',
-      stripeSubscription.id
+      'No payment record for Stripe subscription event; ignored',
+      subscriptionId
     );
   }
 
@@ -1120,7 +1096,7 @@ export class StripeProvider implements PaymentProvider {
         '<< Marked payment record for subscription as canceled'
       );
     } else {
-      await this.handleMissingSubscriptionRecord(stripeSubscription);
+      this.logMissingSubscriptionRecord(stripeSubscription.id);
     }
   }
 
