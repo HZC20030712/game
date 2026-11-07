@@ -135,6 +135,23 @@ describe('billing subscriptions and paid entitlements', () => {
     });
   });
 
+  test('expired subscriptions remain manageable when the free plan is disabled', async () => {
+    plans[0].disabled = true;
+    try {
+      await seed({ status: 'active', periodEnd: PAST });
+      const result = await read();
+      expect(result.currentPlan).toBeNull();
+      expect(result.subscription).toBeNull();
+      expect(result.billingSubscription).toMatchObject({
+        status: 'active',
+        priceId: 'price_pro',
+        customerId: 'cus_a',
+      });
+    } finally {
+      delete plans[0].disabled;
+    }
+  });
+
   test.each([
     ['active', FUTURE, null],
     ['active', FUTURE, PAST],

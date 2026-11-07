@@ -127,7 +127,7 @@ export function BillingCard() {
     );
   }
   // No plan: show noPlan message and upgrade CTA in footer (right-aligned)
-  if (!currentPlanWithName && !overdueSubscription) {
+  if (!currentPlanWithName && !managementSubscription) {
     return (
       <Card className={cardClass}>
         <CardHeader>

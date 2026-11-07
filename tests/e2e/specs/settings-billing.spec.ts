@@ -108,6 +108,7 @@ test('expired active subscriptions retain management without entitlement', async
   await loginByForm(page, user);
   await page.goto('/settings/billing');
   await expect(page.getByTestId('customer-portal-button')).toBeEnabled();
+  await expect(page.getByTestId('billing-upgrade-plan')).toHaveCount(0);
   const expired = await readPlan(page);
   expect(expired.currentPlan.isFree).toBe(true);
   expect(expired.subscription).toBeNull();

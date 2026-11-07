@@ -122,7 +122,7 @@ services; these journeys do not require a hosted checkout or real customer IDs.
 
 ## Subscription event ordering and expiry
 
-- Active subscriptions past a known period end, and trials past a known trial or period end, do not grant paid entitlement. The billing portal remains available.
+- Active subscriptions past a known period end, and trials past a known trial or period end, do not grant paid entitlement. The billing portal remains available instead of an upgrade action. Unit coverage in `payment/current-plan.test.ts` and `payment/billing-card.test.ts` also verifies this when no free plan is enabled.
 - A newer valid period restores entitlement; Lifetime and legacy records without end dates retain their existing behavior.
 - Creem cancellation is terminal: later lifecycle events do not reactivate a canceled subscription, and events arriving before checkout still retry.
 
