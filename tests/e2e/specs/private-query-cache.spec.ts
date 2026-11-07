@@ -236,6 +236,67 @@ test('same-user session refresh preserves pending API key creation callbacks', a
   await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible();
 });
 
+for (const changeUser of [false, true]) {
+  test(`session revalidation hides portaled secrets and ${changeUser ? 'discards them for a new user' : 'restores them for the same user'}`, async ({
+    page,
+    request,
+  }) => {
+    const a = await registerE2EUser(request);
+    const b = changeUser ? await registerE2EUser(request) : a;
+    await loginByForm(page, a);
+    await page.goto('/settings/apikeys');
+    await createKey(page, `portal-secret-${Date.now()}`, false);
+    const dialog = page.getByTestId('api-key-secret-dialog');
+    const secret = await dialog.locator('input[readonly]').inputValue();
+    if (changeUser) {
+      // Change cookies without the app's storage signal, exercising refresh fallback.
+      const response = await page
+        .context()
+        .request.post('/api/auth/sign-in/email', {
+          headers: { origin: new URL(page.url()).origin },
+          data: { email: b.email, password: b.password },
+        });
+      expect(response.ok()).toBe(true);
+    }
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route('**/api/auth/get-session*', async (route) => {
+      started();
+      await held;
+      await route.continue();
+    });
+    try {
+      await page.evaluate(async () => {
+        const moduleUrl = '/src/auth/client.ts';
+        const { authClient } = await import(/* @vite-ignore */ moduleUrl);
+        void authClient.$store.atoms.session.get().refetch();
+      });
+      await requested;
+      await expect(dialog).not.toBeVisible();
+      await expect(page.getByTestId('api-key-secret-done')).not.toBeVisible();
+    } finally {
+      release();
+    }
+    if (changeUser) {
+      await expect(page.getByTestId('sidebar-user-menu-trigger')).toContainText(
+        b.email
+      );
+      await expect(dialog).toHaveCount(0);
+    } else {
+      await expect(dialog).toBeVisible();
+      expect(await dialog.locator('input[readonly]').inputValue()).toBe(secret);
+      await dialog.getByTestId('api-key-secret-done').click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
+
 test('cross-tab signout removes private UI and requires authentication', async ({
   page,
   context,

@@ -2,6 +2,7 @@ import { AUTH_CHANGE_EVENT } from '@/auth/private-query-cache';
 import { DashboardSidebar } from '@/components/layout/dashboard-sidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Spinner } from '@/components/ui/spinner';
+import { PrivateUIBoundary } from '@/components/shared/private-ui-boundary';
 import { authClient } from '@/auth/client';
 import { Routes } from '@/lib/routes';
 import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
@@ -65,7 +66,7 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div hidden={isRefetching}>
+    <PrivateUIBoundary hidden={isRefetching}>
       <SidebarProvider
         key={`${session.user.id}:${identityEpoch}`}
         className="min-h-svh flex"
@@ -79,7 +80,7 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
         <DashboardSidebar user={session.user} variant="inset" />
         <SidebarInset>{children}</SidebarInset>
       </SidebarProvider>
-    </div>
+    </PrivateUIBoundary>
   );
 }
 

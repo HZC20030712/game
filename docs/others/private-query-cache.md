@@ -28,7 +28,11 @@ confirmed again.
 The protected layout remounts its contents when the user changes or an identity
 change notification arrives. This also clears local private state outside Query,
 such as the one-time API key dialog. Ordinary session revalidation temporarily
-hides the layout while retaining form state for the same user.
+hides the layout while retaining form state for the same user. The visibility
+boundary also reaches Dialog, AlertDialog, Sheet and Drawer portals through React
+context: their portal roots are hidden and inert while identity is revalidated.
+The portal contents stay mounted so a same-user refresh retains one-time secrets
+and pending operations; an actual identity change still remounts the layout.
 
 Removing a mutation from the client cache does not undo a server mutation that
 has already started. Server-side authorization and ownership checks remain

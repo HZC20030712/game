@@ -102,6 +102,9 @@ verified users.
 - Retain pagination placeholders only within the same user's query scope.
 - Refresh the same user's session while API key creation is pending. After the
   response arrives, display the one-time secret and include the key in the list.
+- Hold session revalidation with a secret dialog open. Its portaled content and
+  controls must be unavailable; restore the secret for the same user, or discard
+  it when refreshed cookies identify another user without a storage notification.
 
 ### Customer Mapping Protection
 
