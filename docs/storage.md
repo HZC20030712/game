@@ -33,8 +33,6 @@ The storage module provides file upload, download, and delete using **Cloudflare
      enable: true,
      provider: 'r2',
      maxFileSize: DEFAULT_MAX_FILE_SIZE,       // 10MB
-     maxFilesPerUser: DEFAULT_MAX_FILES_PER_USER, // -1 = unlimited
-     maxBytesPerUser: DEFAULT_MAX_BYTES_PER_USER, // -1 = unlimited
      allowedTypes: DEFAULT_ALLOWED_TYPES,      // [] = all types allowed
      userFilesFolder: DEFAULT_USER_FILES_FOLDER, // 'userfiles'
    },
@@ -48,7 +46,6 @@ The storage module provides file upload, download, and delete using **Cloudflare
 src/storage/
 ├── index.ts           # getStorageProvider, uploadFile, deleteFile, downloadFile, getFileInfo, getFile, listUserFiles
 ├── constants.ts       # DEFAULT_MAX_FILE_SIZE, DEFAULT_ALLOWED_TYPES, DEFAULT_USER_FILES_FOLDER, DEFAULT_AVATARS_FOLDER
-├── quota.ts           # Shared per-user count/byte quota check
 ├── utils.ts           # PUBLIC_FOLDERS, sanitizeFolder, isPublicFolder
 ├── types.ts           # StorageProvider, R2BucketInterface, UploadFileResult, errors
 └── provider/
@@ -61,8 +58,6 @@ src/storage/
   - `enable`: Hides the avatar upload card when false. The file server functions and `/api/storage/file` route do **not** check this flag; remove or guard them if you need storage fully off.
   - `provider`: `'r2'`.
   - `maxFileSize`: Max file size in bytes. Default `DEFAULT_MAX_FILE_SIZE` (10MB).
-  - `maxFilesPerUser`: Total owned file count, including public avatars and private files. Default -1 (unlimited); zero disables new uploads.
-  - `maxBytesPerUser`: Total owned file bytes across all folders and visibility settings. Default -1 (unlimited). Both quota settings accept -1 or non-negative safe integers; omitting a setting uses its default.
   - `allowedTypes`: Allowed file **extensions**, with or without a leading dot (e.g. `['.jpg', '.png', 'webp']`). Only the extension is compared, so MIME entries such as `'image/webp'` never match. Empty list (default) allows every type.
   - `userFilesFolder`: Parent folder for private per-user files. Default `'userfiles'`.
 
@@ -100,26 +95,20 @@ continues to enforce the exact per-file limit before writing to R2.
 - the declared content type is a known MIME type whose extensions don't match the filename (`CONTENT_TYPE_MISMATCH`), e.g. `text/plain` with `.jpg`;
 - the content type is `text/html`, `application/javascript`, `text/javascript`, `application/x-httpd-php`, or `application/xhtml+xml` (`DANGEROUS_CONTENT_TYPE`).
 
-## Shared user quotas
+## File ownership
 
-The authenticated upload handler checks D1 file count and total bytes before the
-R2 upload. The check is best-effort: concurrent uploads from the same user may
-briefly exceed a limit. Changing folders or public visibility does not bypass these limits.
-Each quota can independently use -1 to disable its limit. If both are -1, the
-usage query is skipped; ownership tracking and the per-file size limit still apply.
-A file that exactly fills the byte allowance is accepted; a file exceeding either
-allowance is rejected before R2 is contacted. Existing usage above a newly lowered
-limit remains readable/deletable, but new uploads are blocked.
+The authenticated upload handler records every upload, public avatars included,
+in `user_files` with its owner. Only the owner can delete a file, and the row is
+removed only after R2 deletion succeeds. Uploading an avatar invalidates the
+Files query so the new file appears there.
 
-Deletion releases quota only after R2 deletion succeeds and the ownership row is
-removed. Failed deletion retains usage. Replaced avatars remain owned and count
-toward the limit until removed from Files. Uploading
-an avatar invalidates the Files query so newly owned objects appear there.
+There are no per-user file-count or total-byte quotas; only the per-file
+`maxFileSize` limit applies. See
+[Implementation decisions](./others/implementation-decisions.md).
 
-Historical public objects without owner rows are not counted automatically.
-Backfill only verified ownership; an editable avatar URL is not evidence. Custom
-features using low-level storage calls must also persist ownership and enforce
-quotas.
+Historical public objects without owner rows are not listed in Files. Backfill
+only verified ownership; an editable avatar URL is not evidence. Custom features
+using low-level storage calls must also persist ownership.
 
 ## Core API (server, `@/storage`)
 
@@ -182,4 +171,4 @@ User upload metadata lives in the `user_files` table (`src/db/app.schema.ts`): `
 
 - The R2 bucket is provided by the Worker binding only; no S3-style credentials or endpoint are used.
 - Historical public objects without ownership records need a verified inventory before removal. Deleted origin objects may still have cached public copies.
-- Low-level `@/storage` calls return metadata but do not persist ownership or check quotas. Application features should use the authenticated server functions or provide equivalent lifecycle handling.
+- Low-level `@/storage` calls return metadata but do not persist ownership. Application features should use the authenticated server functions or provide equivalent lifecycle handling.

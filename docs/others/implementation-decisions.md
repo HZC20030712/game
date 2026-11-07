@@ -59,8 +59,18 @@ The remaining audit recommendation proposed deleting replaced avatar objects and
 Maintainer decision, translated: **"Ignore this issue."**
 
 - Do not add avatar replacement cleanup or additional orphan reclamation as part of this audit.
-- Preserve the existing file ownership checks and upload quotas.
-- This decision accepts the remaining cleanup limitation; it does not exempt unauthorized file access or quota bypasses from repair.
+- Preserve the existing file ownership checks.
+- This decision accepts the remaining cleanup limitation; it does not exempt unauthorized file access from repair.
+
+## Do not enforce per-user storage quotas
+
+Confirmed on: 2026-11-07.
+
+Maintainer decision, translated: **"Remove this limit and its code; we do not enforce it."**
+
+- Do not add per-user file-count or total-byte quotas (the former `maxFilesPerUser` / `maxBytesPerUser`) for public or private uploads.
+- Keep the per-file `maxFileSize` limit, file type checks, upload ownership records, and owner-only deletion.
+- Unbounded per-user storage usage is an accepted template choice, not a defect. Projects that need quotas should add them to fit their own billing and plans.
 
 ## Accept anonymous newsletter subscriptions
 

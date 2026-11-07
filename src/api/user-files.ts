@@ -3,7 +3,6 @@ import { userFiles } from '@/db/app.schema';
 import { getBaseUrl } from '@/lib/urls';
 import { authApiMiddleware } from '@/middlewares/auth-middleware';
 import { deleteFile, uploadFile } from '@/storage';
-import { assertUserStorageQuota } from '@/storage/quota';
 import { StorageError, UploadError } from '@/storage/types';
 import { isPublicFolder } from '@/storage/utils';
 import { createServerFn } from '@tanstack/react-start';
@@ -95,12 +94,11 @@ export const uploadUserFile = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const { userId } = context;
     try {
-      await assertUserStorageQuota(userId, data.file.size);
       const requestOrigin = getBaseUrl();
       const publicFolder = isPublicFolder(data.folder);
 
       // Public visibility does not remove ownership: avatars are tracked and
-      // count toward per-user storage quotas just like private files.
+      // get a userFiles ownership record just like private files.
       const result = await uploadFile(
         data.file,
         data.file.name,

@@ -10,12 +10,8 @@ const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
   uploadFile: vi.fn(),
   deleteFile: vi.fn(),
-  storage: {} as { maxFilesPerUser?: number; maxBytesPerUser?: number },
 }));
 vi.mock('@/db', () => ({ getDb: mocks.getDb }));
-vi.mock('@/config/website', () => ({
-  websiteConfig: { storage: mocks.storage },
-}));
 vi.mock('@/storage', () => ({
   uploadFile: mocks.uploadFile,
   deleteFile: mocks.deleteFile,
@@ -48,8 +44,6 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  mocks.storage.maxFilesPerUser = 2;
-  mocks.storage.maxBytesPerUser = 10;
   client = createClient({ url: ':memory:' });
   db = drizzle(client, { schema });
   const directory = new URL('../../src/db/migrations/', import.meta.url);
@@ -123,19 +117,7 @@ async function seed(size: number, isPublic: boolean, userId = 'owner') {
   return id;
 }
 
-describe('shared public and private storage quotas', () => {
-  it('defaults omitted quotas to unlimited while preserving ownership', async () => {
-    delete mocks.storage.maxFilesPerUser;
-    delete mocks.storage.maxBytesPerUser;
-    // Metadata only: exceed the former 100-file / 100-MiB defaults.
-    for (let index = 0; index < 100; index++) {
-      await seed(1024 * 1024, index % 2 === 0);
-    }
-    await send(1, 'avatars');
-    expect(await db.select().from(userFiles)).toHaveLength(101);
-    expect(mocks.uploadFile).toHaveBeenCalledOnce();
-  });
-
+describe('user file ownership', () => {
   it('records the authenticated owner and public visibility of an avatar', async () => {
     await send(5, 'avatars');
     expect((await db.select().from(userFiles))[0]).toMatchObject({
@@ -151,43 +133,7 @@ describe('shared public and private storage quotas', () => {
     );
   });
 
-  it.each([
-    undefined,
-    'avatars',
-    'avatars/nested',
-  ])('counts all files when uploading to %s', async (folder) => {
-    await seed(1, true);
-    await seed(1, false);
-    await expect(send(1, folder)).rejects.toThrow('File count limit reached');
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    true,
-    false,
-  ])('counts existing bytes for isPublic=%s and allows the exact limit', async (isPublic) => {
-    await seed(6, isPublic);
-    await expect(send(5, 'avatars')).rejects.toThrow(
-      'Storage capacity limit reached'
-    );
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-    await send(4, 'avatars');
-    expect(
-      (await db.select().from(userFiles)).reduce(
-        (total, row) => total + row.size,
-        0
-      )
-    ).toBe(10);
-  });
-
-  it('does not charge another user for public files', async () => {
-    await seed(10, true, 'other');
-    await seed(10, false, 'other');
-    await send(10, 'avatars');
-    expect(mocks.uploadFile).toHaveBeenCalledOnce();
-  });
-
-  it('releases capacity only after successful owner deletion', async () => {
+  it('deletes a public file only for its owner and keeps it on failure', async () => {
     const id = await seed(10, true);
     await expect(
       remove({ context: { userId: 'other' }, data: { id } })
@@ -197,65 +143,8 @@ describe('shared public and private storage quotas', () => {
     await expect(
       remove({ context: { userId: 'owner' }, data: { id } })
     ).rejects.toThrow('R2 unavailable');
-    await expect(send(1)).rejects.toThrow('Storage capacity limit reached');
-    await remove({ context: { userId: 'owner' }, data: { id } });
-    await send(10, 'avatars');
     expect(await db.select().from(userFiles)).toHaveLength(1);
-  });
-
-  it('blocks uploads when the file allowance is zero', async () => {
-    mocks.storage.maxFilesPerUser = 0;
-    await expect(send(0, 'avatars')).rejects.toThrow(
-      'File count limit reached'
-    );
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-  });
-
-  it('allows unlimited file count while enforcing the byte limit', async () => {
-    mocks.storage.maxFilesPerUser = -1;
-    await seed(1, true);
-    await seed(1, false);
-    await send(8, 'avatars');
-    expect(await db.select().from(userFiles)).toHaveLength(3);
-    await expect(send(1)).rejects.toThrow('Storage capacity limit reached');
-  });
-
-  it('allows unlimited bytes while enforcing the file count', async () => {
-    mocks.storage.maxBytesPerUser = -1;
-    await seed(20, false);
-    await send(20, 'avatars');
-    await expect(send(1)).rejects.toThrow('File count limit reached');
-  });
-
-  it('allows both quotas to be unlimited and still records ownership', async () => {
-    mocks.storage.maxFilesPerUser = -1;
-    mocks.storage.maxBytesPerUser = -1;
-    await seed(20, true);
-    await seed(20, false);
-    await send(20, 'avatars');
-    const files = await db.select().from(userFiles);
-    expect(files).toHaveLength(3);
-    expect(files.every((file) => file.userId === 'owner')).toBe(true);
-  });
-
-  it('preserves a zero byte allowance when file count is unlimited', async () => {
-    mocks.storage.maxFilesPerUser = -1;
-    mocks.storage.maxBytesPerUser = 0;
-    await expect(send(1)).rejects.toThrow('Storage capacity limit reached');
-    await send(0);
-    expect(mocks.uploadFile).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    -2,
-    NaN,
-    Infinity,
-    1.5,
-  ])('rejects invalid quota configuration: %s', async (limit) => {
-    mocks.storage.maxBytesPerUser = limit;
-    await expect(send(1)).rejects.toThrow(
-      'Storage quotas must be -1 (unlimited) or non-negative safe integers'
-    );
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    await remove({ context: { userId: 'owner' }, data: { id } });
+    expect(await db.select().from(userFiles)).toHaveLength(0);
   });
 });
