@@ -176,3 +176,18 @@ Paraglide request context, TanStack AI/fal adapter/client, and Better Auth plugi
 in the new focused suites. HTTP interception prevents real delivery or AI cost;
 it still exercises SDK request serialization, response decoding and errors.
 KV/R2 real-binding coverage complements their unit fault-injection tests.
+
+## Newsletter subscription UI
+
+**File:** `specs/settings-newsletter.spec.ts` | **Priority:** P1
+
+Verifies the subscribe/unsubscribe journey through the signed-in settings UI and
+the public waitlist form. Local E2E runs without provider credentials, so the
+newsletter module tracks subscriptions in process memory when Vite runs in `e2e`
+mode; the journey is real (server functions, cache invalidation, persisted state)
+but no external provider is contacted.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | User subscribes and unsubscribes | Sign in, open `/settings/notifications`, verify the switch starts off (signup auto-subscribe is skipped in E2E mode), toggle it on, toggle it off, toggle it on again, reload, and verify the persisted on state. |
+| 2 | Waitlist subscribes an address | Open `/waitlist`, submit a test address, verify the request succeeds and the form resets. |

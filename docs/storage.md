@@ -93,7 +93,7 @@ continues to enforce the exact per-file limit before writing to R2.
 - the size exceeds `maxFileSize` (`FILE_TOO_LARGE`);
 - `allowedTypes` is non-empty and the extension is not listed (`INVALID_FILE_TYPE`);
 - the declared content type is a known MIME type whose extensions don't match the filename (`CONTENT_TYPE_MISMATCH`), e.g. `text/plain` with `.jpg`;
-- the content type is `text/html`, `application/javascript`, `text/javascript`, `application/x-httpd-php`, or `application/xhtml+xml` (`DANGEROUS_CONTENT_TYPE`).
+- the content type is `text/html`, `application/javascript`, `text/javascript`, `application/x-httpd-php`, or `application/xhtml+xml` (`DANGEROUS_CONTENT_TYPE`). This check runs regardless of the filename, so an extensionless upload cannot bypass it.
 
 ## File ownership
 
@@ -156,7 +156,7 @@ Response headers:
 
 - `Cache-Control: public, max-age=31536000, immutable` for public files, `private, no-store` otherwise.
 - `X-Content-Type-Options: nosniff` always.
-- `Content-Disposition: attachment` for any type outside the inline allow-list (common images, SVG, PDF), to prevent stored XSS.
+- `Content-Disposition: attachment` for any type outside the inline allow-list (`image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/bmp`, `image/x-icon`, `application/pdf`), to prevent stored XSS. SVG is deliberately **not** inline: an SVG can carry script, so it is served as a download even though uploads accept `image/svg+xml`.
 
 ## Consumers
 

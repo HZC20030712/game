@@ -117,17 +117,9 @@ function validateContentType(
   const ext = filename.includes('.')
     ? filename.slice(filename.lastIndexOf('.') + 1).toLowerCase()
     : '';
-  if (!ext) return success(true); // no extension to cross-check
 
-  const allowedExts = MIME_TO_EXTENSIONS[contentType.toLowerCase()];
-  if (allowedExts && !allowedExts.includes(ext)) {
-    return fail(
-      `Content type '${contentType}' does not match file extension '.${ext}'`,
-      'CONTENT_TYPE_MISMATCH'
-    );
-  }
-
-  // Block dangerous MIME types regardless of extension
+  // Block dangerous MIME types regardless of extension, so an extensionless
+  // filename cannot bypass the check.
   const dangerousTypes = [
     'text/html',
     'application/javascript',
@@ -139,6 +131,16 @@ function validateContentType(
     return fail(
       `Content type '${contentType}' is not allowed for uploads`,
       'DANGEROUS_CONTENT_TYPE'
+    );
+  }
+
+  if (!ext) return success(true); // no extension to cross-check
+
+  const allowedExts = MIME_TO_EXTENSIONS[contentType.toLowerCase()];
+  if (allowedExts && !allowedExts.includes(ext)) {
+    return fail(
+      `Content type '${contentType}' does not match file extension '.${ext}'`,
+      'CONTENT_TYPE_MISMATCH'
     );
   }
 

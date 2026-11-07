@@ -27,14 +27,14 @@ pnpm e2e:production         # Local production Worker preview smoke tests
 pnpm e2e:stripe             # Stripe Test Mode suite (see tests/e2e/stripe/README.md)
 pnpm e2e:creem              # Creem sandbox suite (see tests/e2e/creem/README.md)
 pnpm e2e:waffo              # Waffo sandbox suite (see tests/e2e/waffo/README.md)
-pnpm check                  # Local lint, unit tests, build, types, and E2E
+pnpm check                  # Local lint, locale parity, unit tests, build, types, and E2E
 pnpm check:production       # Separate local production Worker preview smoke
 
 pnpm lint                   # Biome lint + format check (read-only)
 pnpm typecheck              # Compile locales and content collections, then tsc
 pnpm fix                    # Biome lint + format with auto-fix
 pnpm format                 # Biome format only
-pnpm knip                   # Find unused exports/dependencies
+pnpm knip                   # Find unused exports/dependencies (manual, not in CI)
 
 pnpm locale:sort            # Sort keys in project.inlang/messages/*.json
 pnpm locale:check           # Verify en/zh key parity
@@ -146,9 +146,14 @@ Vitest runs `tests/unit/**/*.test.ts` in a Node environment (`vitest.config.ts`,
 `@` alias to `src`). Use unit tests for pure logic and provider/webhook
 behavior (auth token handling, trusted origins, payment providers, webhook
 routes, return-URL normalization). `pnpm test` generates locale modules before
-running Vitest; `pnpm check` includes lint, unit tests, build, type checking, and
-local E2E. Production-mode preview smoke tests run separately with
-`pnpm check:production`.
+running Vitest; `pnpm check` includes lint, locale key parity, unit tests,
+build, type checking, and local E2E. Production-mode preview smoke tests run
+separately with `pnpm check:production`.
+
+`pnpm knip` reports unused files, exports and dependencies. It is deliberately
+kept out of CI and `pnpm check`: a template carries scaffolding and public
+module API that have no in-repo consumer, so the report needs a human to judge
+it and must not block a deploy.
 
 ## E2E Testing
 
