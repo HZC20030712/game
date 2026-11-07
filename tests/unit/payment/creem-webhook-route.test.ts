@@ -1,7 +1,15 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+const providerMocks = vi.hoisted(() => ({ getSubscription: vi.fn() }));
+vi.mock('creem', () => ({
+  Creem: class {
+    subscriptions = { get: providerMocks.getSubscription };
+  },
+}));
+
 const dbMocks = vi.hoisted(() => ({
+  select: vi.fn(),
   update: vi.fn(),
   insert: vi.fn(),
   set: vi.fn(),
@@ -18,6 +26,7 @@ vi.mock('@/notification', () => ({
   sendPaymentNotification: vi.fn(),
 }));
 
+import { SubscriptionEntity$inboundSchema } from 'creem/models/components';
 import { CreemProvider } from '@/payment/provider/creem';
 import { handleCreemWebhookRequest } from '@/routes/api/webhooks/creem';
 
@@ -232,9 +241,24 @@ describe('Creem webhook HTTP route', () => {
     dbMocks.update.mockReturnValue({ set: dbMocks.set });
     dbMocks.set.mockReturnValue({ where: dbMocks.where });
     dbMocks.where.mockReturnValue({ returning: dbMocks.returning });
-    dbMocks.returning
+    providerMocks.getSubscription.mockResolvedValue(
+      SubscriptionEntity$inboundSchema.parse(
+        JSON.parse(subscriptionPaidPayload).object
+      )
+    );
+    const rows = vi
+      .fn()
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'payment_creem' }]);
+      .mockResolvedValueOnce([
+        {
+          id: 'payment_creem',
+          status: 'active',
+          paid: true,
+          updatedAt: new Date(0),
+        },
+      ]);
+    dbMocks.select.mockReturnValue({ from: () => ({ where: rows }) });
+    dbMocks.returning.mockResolvedValue([{ id: 'payment_creem' }]);
     const provider = new CreemProvider();
     const request = () =>
       creemRequest(subscriptionPaidPayload, sign(subscriptionPaidPayload));
@@ -250,6 +274,46 @@ describe('Creem webhook HTTP route', () => {
 
     expect(failedResponse.status).toBe(500);
     expect(retryResponse.status).toBe(200);
-    expect(dbMocks.returning).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveBeenCalledTimes(2);
+    expect(dbMocks.returning).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    'query',
+    'conflict',
+  ])('returns 500 for a reconciliation %s failure and 200 on redelivery', async (failure) => {
+    const current = SubscriptionEntity$inboundSchema.parse(
+      JSON.parse(subscriptionPaidPayload).object
+    );
+    providerMocks.getSubscription.mockResolvedValue(current);
+    if (failure === 'query')
+      providerMocks.getSubscription.mockRejectedValueOnce(
+        new Error('Creem temporarily unavailable')
+      );
+    dbMocks.select.mockReturnValue({
+      from: () => ({
+        where: async () => [
+          {
+            id: 'payment_creem',
+            status: 'active',
+            paid: true,
+            updatedAt: new Date(0),
+          },
+        ],
+      }),
+    });
+    dbMocks.update.mockReturnValue({ set: dbMocks.set });
+    dbMocks.set.mockReturnValue({ where: dbMocks.where });
+    dbMocks.where.mockReturnValue({ returning: dbMocks.returning });
+    dbMocks.returning.mockResolvedValue([{ id: 'payment_creem' }]);
+    if (failure === 'conflict') dbMocks.returning.mockResolvedValueOnce([]);
+    const provider = new CreemProvider();
+    const send = () =>
+      handleCreemWebhookRequest(
+        creemRequest(subscriptionPaidPayload, sign(subscriptionPaidPayload)),
+        dependencies(provider)
+      );
+    expect((await send()).status).toBe(500);
+    expect((await send()).status).toBe(200);
   });
 });

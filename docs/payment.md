@@ -231,11 +231,21 @@ Check the Worker logs for `Creem webhook error`.
 
 Canceled subscriptions are terminal: later lifecycle events for the same
 subscription are acknowledged without changing state, while a missing row still
-triggers a retry. Accepted subscription events also synchronize `priceId` and
-`interval` from the current Creem product, including plan changes and paid
-renewals. Creem events are applied in delivery order; handlers do not compare
-provider event timestamps, so an out-of-order older event can overwrite newer
-non-canceled state until the next lifecycle event arrives.
+triggers a retry. For other subscription lifecycle events, the handler reads the
+current subscription through the Creem SDK, resolving its product separately if
+only a product ID is returned. Status, product, billing interval, period dates,
+trial dates and scheduled cancellation come from that current state, not from
+the delivered event's snapshot or timestamp. `scheduled_cancel` retains active
+access until the period ends; `unpaid` and `paused` suspend access. An old
+`past_due` or `expired` notification cannot revoke a subscription that Creem now
+reports as recovered.
+
+All local rows for the subscription are reconciled. Each write compares the
+local `updatedAt` revision read before the API call and advances it by at least
+1ms, even within the same clock tick. A concurrent write or failed provider query
+returns a processing failure so Creem redelivers and both states are read again.
+Reconciliation therefore adds one subscription API request per non-terminal
+delivery, plus a product request when the subscription product is unexpanded.
 
 Entitlement checks reject active subscriptions at or after a known `periodEnd`,
 and trialing subscriptions at or after either known `trialEnd` or `periodEnd`.

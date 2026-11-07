@@ -17,7 +17,7 @@ import {
   CheckoutEntity$inboundSchema,
   SubscriptionEntity$inboundSchema,
 } from 'creem/models/components';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type {
   CheckoutResult,
   CreateCheckoutParams,
@@ -81,26 +81,6 @@ interface CreemSubscriptionEvent<T extends string = string> {
   created_at: number;
   object: WebhookSubscriptionObject;
 }
-
-type CreemSubscriptionActiveEvent =
-  CreemSubscriptionEvent<'subscription.active'>;
-type CreemSubscriptionTrialingEvent =
-  CreemSubscriptionEvent<'subscription.trialing'>;
-type CreemSubscriptionPaidEvent = CreemSubscriptionEvent<'subscription.paid'>;
-type CreemSubscriptionCanceledEvent =
-  CreemSubscriptionEvent<'subscription.canceled'>;
-type CreemSubscriptionScheduledCancelEvent =
-  CreemSubscriptionEvent<'subscription.scheduled_cancel'>;
-type CreemSubscriptionExpiredEvent =
-  CreemSubscriptionEvent<'subscription.expired'>;
-type CreemSubscriptionPastDueEvent =
-  CreemSubscriptionEvent<'subscription.past_due'>;
-type CreemSubscriptionUnpaidEvent =
-  CreemSubscriptionEvent<'subscription.unpaid'>;
-type CreemSubscriptionPausedEvent =
-  CreemSubscriptionEvent<'subscription.paused'>;
-type CreemSubscriptionUpdateEvent =
-  CreemSubscriptionEvent<'subscription.update'>;
 
 // ─── Creem Provider Implementation ───────────────────────────
 
@@ -268,59 +248,17 @@ export class CreemProvider implements PaymentProvider {
           await this.onCheckoutCompleted(event);
           break;
         }
-        case 'subscription.paid': {
-          const event = this.parseSubscriptionEvent<'subscription.paid'>(raw);
-          await this.onSubscriptionPaid(event);
-          break;
-        }
-        case 'subscription.active': {
-          const event = this.parseSubscriptionEvent<'subscription.active'>(raw);
-          await this.onSubscriptionActive(event);
-          break;
-        }
-        case 'subscription.update': {
-          const event = this.parseSubscriptionEvent<'subscription.update'>(raw);
-          await this.onSubscriptionUpdate(event);
-          break;
-        }
-        case 'subscription.canceled': {
-          const event =
-            this.parseSubscriptionEvent<'subscription.canceled'>(raw);
-          await this.onSubscriptionCanceled(event);
-          break;
-        }
-        case 'subscription.scheduled_cancel': {
-          const event =
-            this.parseSubscriptionEvent<'subscription.scheduled_cancel'>(raw);
-          await this.onSubscriptionScheduledCancel(event);
-          break;
-        }
-        case 'subscription.expired': {
-          const event =
-            this.parseSubscriptionEvent<'subscription.expired'>(raw);
-          await this.onSubscriptionExpired(event);
-          break;
-        }
-        case 'subscription.past_due': {
-          const event =
-            this.parseSubscriptionEvent<'subscription.past_due'>(raw);
-          await this.onSubscriptionPastDue(event);
-          break;
-        }
-        case 'subscription.unpaid': {
-          const event = this.parseSubscriptionEvent<'subscription.unpaid'>(raw);
-          await this.onSubscriptionUnpaid(event);
-          break;
-        }
-        case 'subscription.trialing': {
-          const event =
-            this.parseSubscriptionEvent<'subscription.trialing'>(raw);
-          await this.onSubscriptionTrialing(event);
-          break;
-        }
+        case 'subscription.paid':
+        case 'subscription.active':
+        case 'subscription.update':
+        case 'subscription.canceled':
+        case 'subscription.scheduled_cancel':
+        case 'subscription.expired':
+        case 'subscription.past_due':
+        case 'subscription.unpaid':
+        case 'subscription.trialing':
         case 'subscription.paused': {
-          const event = this.parseSubscriptionEvent<'subscription.paused'>(raw);
-          await this.onSubscriptionPaused(event);
+          await this.syncSubscription(this.parseSubscriptionEvent(raw));
           break;
         }
         default:
@@ -447,275 +385,83 @@ export class CreemProvider implements PaymentProvider {
   }
 
   /**
-   * Handle subscription.paid event (renewal)
-   *
-   * Updates the existing payment record with new period dates.
-   * This is the Creem equivalent of Stripe's invoice.paid — it fires
-   * on both initial payment and renewals, always updating the SAME record
-   * created by checkout.completed.
-   *
-   * If no record exists yet (event arrived before checkout.completed), the
-   * handler fails so Creem retries after the checkout event creates the row.
+   * Webhooks trigger a current-state read rather than replaying old snapshots.
+   * Read local revisions before the API call and compare-and-swap every row so
+   * a slower delivery cannot overwrite a newer reconciliation. Conflicts and
+   * missing checkout rows throw, retaining the provider's delivery retry.
    */
-  private async onSubscriptionPaid(
-    event: CreemSubscriptionPaidEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription paid:', event.id);
-
-    const sub = event.object;
-
-    // Update existing payment record with renewed period
-    await this.updateSubscriptionState(event, {
-      status: 'active' as PaymentStatus,
-      paid: true,
-      periodStart: sub.currentPeriodStartDate ?? null,
-      periodEnd: sub.currentPeriodEndDate ?? null,
-      // Clear trial fields on renewal
-      trialStart: null,
-      trialEnd: null,
-      cancelAtPeriodEnd: false,
-      updatedAt: new Date(),
-    });
-
-    logOperationalEvent.log('<< Handle Creem subscription paid success');
-  }
-
-  /**
-   * Handle subscription.canceled event
-   */
-  private async onSubscriptionCanceled(
-    event: CreemSubscriptionCanceledEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription canceled:', event.id);
-
-    const sub = event.object;
-
-    await this.updateSubscriptionState(event, {
-      status: 'canceled' as PaymentStatus,
-      cancelAtPeriodEnd: !sub.canceledAt,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log('<< Marked payment record as canceled');
-  }
-
-  /**
-   * Handle subscription.scheduled_cancel event
-   *
-   * Fires when a subscription is scheduled for cancellation at period end.
-   * The subscription remains active until the billing period ends.
-   */
-  private async onSubscriptionScheduledCancel(
-    event: CreemSubscriptionScheduledCancelEvent
-  ): Promise<void> {
-    logOperationalEvent.log(
-      '>> Handle Creem subscription scheduled cancel:',
-      event.id
-    );
-
-    await this.updateSubscriptionState(event, {
-      cancelAtPeriodEnd: true,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log(
-      '<< Marked payment record as scheduled for cancellation'
-    );
-  }
-
-  /**
-   * Handle subscription.expired event
-   *
-   * Creem can still recover payment after this event. Keep the state
-   * non-terminal while suspending access; only subscription.canceled is final.
-   */
-  private async onSubscriptionExpired(
-    event: CreemSubscriptionExpiredEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription expired:', event.id);
-
-    await this.updateSubscriptionState(event, {
-      status: 'past_due' as PaymentStatus,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log('<< Marked payment record as past due (expired)');
-  }
-
-  /** Suspend access after Creem exhausts payment collection attempts. */
-  private async onSubscriptionUnpaid(
-    event: CreemSubscriptionUnpaidEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription unpaid:', event.id);
-
-    await this.updateSubscriptionState(event, {
-      status: 'unpaid' as PaymentStatus,
-      updatedAt: new Date(),
-    });
-  }
-
-  /**
-   * Handle subscription.past_due event
-   *
-   * Fires when a subscription payment fails. The subscription
-   * remains in past_due status until payment succeeds or it expires.
-   */
-  private async onSubscriptionPastDue(
-    event: CreemSubscriptionPastDueEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription past_due:', event.id);
-
-    await this.updateSubscriptionState(event, {
-      status: 'past_due' as PaymentStatus,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log('<< Marked payment record as past_due');
-  }
-
-  /**
-   * Handle subscription.trialing event
-   *
-   * Updates the payment record to trialing status with trial dates. If no
-   * record exists, fail so Creem retries after checkout.completed creates it.
-   */
-  private async onSubscriptionTrialing(
-    event: CreemSubscriptionTrialingEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription trialing:', event.id);
-
-    const sub = event.object;
-
-    // Creem has no separate trial fields; period dates ARE the trial dates.
-    await this.updateSubscriptionState(event, {
-      status: 'trialing' as PaymentStatus,
-      paid: true,
-      periodStart: sub.currentPeriodStartDate ?? null,
-      periodEnd: sub.currentPeriodEndDate ?? null,
-      trialStart: sub.currentPeriodStartDate ?? null,
-      trialEnd: sub.currentPeriodEndDate ?? null,
-      updatedAt: new Date(),
-    });
-
-    logOperationalEvent.log('<< Handle Creem subscription trialing success');
-  }
-
-  /**
-   * Handle subscription.paused event
-   */
-  private async onSubscriptionPaused(
-    event: CreemSubscriptionPausedEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription paused:', event.id);
-
-    await this.updateSubscriptionState(event, {
-      status: 'paused' as PaymentStatus,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log('<< Marked payment record as paused');
-  }
-
-  /**
-   * Handle subscription.active event
-   *
-   * Fires when a subscription becomes active.
-   * Updates the payment record with period dates and active status.
-   *
-   * If no payment record exists yet, fail so Creem retries after
-   * checkout.completed creates the record.
-   */
-  private async onSubscriptionActive(
-    event: CreemSubscriptionActiveEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription active:', event.id);
-
-    const sub = event.object;
-
-    await this.updateSubscriptionState(event, {
-      status: 'active' as PaymentStatus,
-      paid: true,
-      periodStart: sub.currentPeriodStartDate ?? null,
-      periodEnd: sub.currentPeriodEndDate ?? null,
-      updatedAt: new Date(),
-    });
-    logOperationalEvent.log(
-      '<< Updated subscription record to active with period dates'
-    );
-  }
-
-  /**
-   * Handle subscription.update event
-   *
-   * Fires when a subscription is updated (e.g. plan change, period renewal).
-   * Updates the payment record with the latest period dates and status.
-   *
-   * Like subscription.active, this may arrive before checkout.completed. Fail
-   * when no row exists so Creem retries after the checkout event.
-   */
-  private async onSubscriptionUpdate(
-    event: CreemSubscriptionUpdateEvent
-  ): Promise<void> {
-    logOperationalEvent.log('>> Handle Creem subscription update:', event.id);
-
-    const sub = event.object;
-
-    const updateSet: Partial<typeof payment.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    if (sub.currentPeriodStartDate) {
-      updateSet.periodStart = sub.currentPeriodStartDate;
-    }
-    if (sub.currentPeriodEndDate) {
-      updateSet.periodEnd = sub.currentPeriodEndDate;
-    }
-    // Map subscription status to payment status
-    if (sub.status === 'active' || sub.status === 'trialing') {
-      updateSet.status = sub.status as PaymentStatus;
-    }
-
-    await this.updateSubscriptionState(event, updateSet);
-    logOperationalEvent.log(
-      '<< Updated subscription record from subscription.update'
-    );
-  }
-
-  /** Apply a subscription event while retaining retries for missing rows. */
-  private async updateSubscriptionState(
-    event: CreemSubscriptionEvent<string>,
-    changes: Partial<typeof payment.$inferInsert>
-  ): Promise<void> {
+  private async syncSubscription(event: CreemSubscriptionEvent): Promise<void> {
     const db = getDb();
-    const result = await db
-      .update(payment)
-      .set({
-        ...changes,
-        priceId: event.object.product.id,
-        interval: this.mapBillingPeriodToInterval(
-          event.object.product.billingPeriod
-        ),
+    const records = await db
+      .select({
+        id: payment.id,
+        status: payment.status,
+        paid: payment.paid,
+        updatedAt: payment.updatedAt,
       })
-      .where(
-        and(
-          eq(payment.subscriptionId, event.object.id),
-          // A canceled Creem subscription cannot be reactivated under its ID.
-          changes.status === 'canceled'
-            ? undefined
-            : ne(payment.status, 'canceled')
-        )
-      )
-      .returning({ id: payment.id });
-    if (result.length > 0) return;
-
-    const [existing] = await db
-      .select({ id: payment.id })
       .from(payment)
-      .where(eq(payment.subscriptionId, event.object.id))
-      .limit(1);
-    if (!existing) {
+      .where(eq(payment.subscriptionId, event.object.id));
+    if (records.length === 0) {
       throw new Error(
         `No payment record found for ${event.eventType}: ${event.object.id}`
       );
     }
-    logOperationalEvent.info(
-      'Ignored event for a canceled Creem subscription',
-      event.id
-    );
+    const pending = records.filter((record) => record.status !== 'canceled');
+    if (pending.length === 0) return;
+
+    const current = await this.client.subscriptions.get(event.object.id);
+    if (current.id !== event.object.id) {
+      throw new Error('Creem subscription query returned a different ID');
+    }
+    const product =
+      typeof current.product === 'string'
+        ? await this.client.products.get(current.product)
+        : current.product;
+    const productId =
+      typeof current.product === 'string'
+        ? current.product
+        : current.product.id;
+    if (!product.id || product.id !== productId) {
+      throw new Error('Creem subscription product could not be resolved');
+    }
+    const scheduledCancel = current.status === 'scheduled_cancel';
+    const status: PaymentStatus =
+      current.status === 'scheduled_cancel' ? 'active' : current.status;
+    const trialing = status === 'trialing';
+    for (const record of pending) {
+      const result = await db
+        .update(payment)
+        .set({
+          status,
+          priceId: product.id,
+          interval: this.mapBillingPeriodToInterval(product.billingPeriod),
+          // Active/trialing subscriptions are authoritative entitlement evidence.
+          // Restrictive states retain payment history without granting access.
+          paid: status === 'active' || trialing ? true : record.paid,
+          periodStart: current.currentPeriodStartDate ?? null,
+          periodEnd: current.currentPeriodEndDate ?? null,
+          trialStart: trialing
+            ? (current.currentPeriodStartDate ?? null)
+            : null,
+          trialEnd: trialing ? (current.currentPeriodEndDate ?? null) : null,
+          cancelAtPeriodEnd: scheduledCancel,
+          updatedAt: new Date(
+            Math.max(Date.now(), record.updatedAt.getTime() + 1)
+          ),
+        })
+        .where(
+          and(
+            eq(payment.id, record.id),
+            eq(payment.updatedAt, record.updatedAt)
+          )
+        )
+        .returning({ id: payment.id });
+      if (result.length === 0) {
+        throw new Error(
+          `Concurrent Creem subscription update: ${event.object.id}`
+        );
+      }
+    }
   }
 
   // ─── Record Creation ──────────────────────────────────────

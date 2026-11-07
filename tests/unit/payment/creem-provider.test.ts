@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createCheckout: vi.fn(),
+  getSubscription: vi.fn(),
+  getProduct: vi.fn(),
 }));
 
 const dbMocks = vi.hoisted(() => ({
@@ -20,6 +22,8 @@ vi.mock('creem', async (importOriginal) => {
   return {
     ...actual,
     Creem: class {
+      subscriptions = { get: mocks.getSubscription };
+      products = { get: mocks.getProduct };
       checkouts = {
         create: mocks.createCheckout,
       };
@@ -35,6 +39,7 @@ vi.mock('@/notification', () => ({
   sendPaymentNotification: vi.fn(),
 }));
 
+import { SubscriptionEntity$inboundSchema } from 'creem/models/components';
 import { CreemProvider } from '@/payment/provider/creem';
 import { user } from '@/db/auth.schema';
 import { sendPaymentNotification } from '@/notification';
@@ -85,6 +90,16 @@ function createSubscriptionPayload(eventType: string): string {
     },
   });
 }
+
+function currentSubscription(status = 'active') {
+  const raw = JSON.parse(createSubscriptionPayload('subscription.paid')).object;
+  raw.status = status;
+  return SubscriptionEntity$inboundSchema.parse(raw);
+}
+
+beforeEach(() => {
+  mocks.getSubscription.mockResolvedValue(currentSubscription());
+});
 
 async function dispatchSubscriptionEvent(eventType: string) {
   const payload = createSubscriptionPayload(eventType);
@@ -145,7 +160,10 @@ describe('Creem provider boundary', () => {
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
     dbMocks.update.mockReset();
     dbMocks.select.mockReturnValue({
-      from: () => ({ where: () => ({ limit: async () => [] }) }),
+      from: () => ({
+        where: () =>
+          Object.assign(Promise.resolve([]), { limit: async () => [] }),
+      }),
     });
     dbMocks.insert.mockReset();
     mocks.createCheckout.mockReset();
@@ -328,9 +346,22 @@ describe('Creem provider boundary', () => {
   });
 
   test.each([
-    ['subscription.expired', 'past_due'],
-    ['subscription.unpaid', 'unpaid'],
-  ])('maps %s to lifecycle state %s', async (eventType, status) => {
+    'subscription.expired',
+    'subscription.unpaid',
+  ])('reconciles %s using the current remote status', async (eventType) => {
+    mocks.getSubscription.mockResolvedValue(currentSubscription('unpaid'));
+    dbMocks.select.mockReturnValue({
+      from: () => ({
+        where: async () => [
+          {
+            id: 'payment_creem',
+            status: 'active',
+            paid: true,
+            updatedAt: new Date(0),
+          },
+        ],
+      }),
+    });
     const returning = vi.fn().mockResolvedValue([{ id: 'payment_creem' }]);
     const where = vi.fn().mockReturnValue({ returning });
     const set = vi.fn().mockReturnValue({ where });
@@ -338,23 +369,36 @@ describe('Creem provider boundary', () => {
 
     await dispatchSubscriptionEvent(eventType);
 
-    expect(set).toHaveBeenCalledExactlyOnceWith({
-      status,
-      priceId: 'PROD_monthly',
-      interval: 'month',
-      updatedAt: expect.any(Date),
-    });
-    expect(where).toHaveBeenCalledOnce();
+    expect(set).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        status: 'unpaid',
+        priceId: 'PROD_monthly',
+        interval: 'month',
+        updatedAt: expect.any(Date),
+      })
+    );
+    expect(mocks.getSubscription).toHaveBeenCalledExactlyOnceWith(
+      'sub_creem_buyer'
+    );
     const query = new SQLiteSyncDialect().sqlToQuery(where.mock.calls[0][0]);
-    expect(query.sql).toContain('"payment"."subscription_id" = ?');
-    expect(query.params).toContain('sub_creem_buyer');
+    expect(query.sql).toContain('"payment"."updated_at" = ?');
+    expect(query.params).toContain('payment_creem');
   });
 
   test('retries subscription.paid when checkout.completed has not created its row', async () => {
-    const returning = vi
+    const rows = vi
       .fn()
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'payment_creem' }]);
+      .mockResolvedValueOnce([
+        {
+          id: 'payment_creem',
+          status: 'active',
+          paid: true,
+          updatedAt: new Date(0),
+        },
+      ]);
+    dbMocks.select.mockReturnValue({ from: () => ({ where: rows }) });
+    const returning = vi.fn().mockResolvedValue([{ id: 'payment_creem' }]);
     const where = vi.fn().mockReturnValue({ returning });
     const set = vi.fn().mockReturnValue({ where });
     dbMocks.update.mockReturnValue({ set });
@@ -366,7 +410,8 @@ describe('Creem provider boundary', () => {
       dispatchSubscriptionEvent('subscription.paid')
     ).resolves.toBeUndefined();
 
-    expect(returning).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveBeenCalledTimes(2);
+    expect(returning).toHaveBeenCalledOnce();
   });
 
   test.each([
@@ -408,7 +453,7 @@ describe('Creem subscription state with persisted rows', () => {
         id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
         price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
         trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
-        updated_at INTEGER
+        updated_at INTEGER NOT NULL DEFAULT 0
       );
       INSERT INTO payment (id,subscription_id,status,paid) VALUES
         ('payment_creem','sub_creem_buyer','active',1);
@@ -417,6 +462,13 @@ describe('Creem subscription state with persisted rows', () => {
       dbMocks.update.mockImplementation(db.update.bind(db));
       dbMocks.select.mockImplementation(db.select.bind(db));
       const send = async (type: string, offset: number) => {
+        mocks.getSubscription.mockResolvedValue(
+          currentSubscription(
+            type === 'subscription.paid' || type === 'subscription.update'
+              ? 'active'
+              : type.slice('subscription.'.length)
+          )
+        );
         const event = JSON.parse(createSubscriptionPayload(type));
         event.id += `_${offset}`;
         event.created_at += offset;
@@ -462,7 +514,7 @@ describe('Creem subscription state with persisted rows', () => {
           id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
           price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
           trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
-          updated_at INTEGER
+          updated_at INTEGER NOT NULL DEFAULT 0
         );
         INSERT INTO payment (id,subscription_id,status,paid,price_id,interval) VALUES
           ('payment_creem','sub_creem_buyer','active',1,'PROD_monthly','month'),
@@ -478,6 +530,9 @@ describe('Creem subscription state with persisted rows', () => {
         event.object.product.billing_period = yearly
           ? 'every-year'
           : 'every-month';
+        mocks.getSubscription.mockResolvedValue(
+          SubscriptionEntity$inboundSchema.parse(event.object)
+        );
         const body = JSON.stringify(event);
         await new CreemProvider().handleWebhookEvent(
           body,
@@ -523,7 +578,7 @@ describe('Creem subscription state with persisted rows', () => {
         id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
         price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
         trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
-        updated_at INTEGER
+        updated_at INTEGER NOT NULL DEFAULT 0
       );
       INSERT INTO payment (id,subscription_id,status,paid) VALUES
         ('payment_creem','sub_creem_buyer','unpaid',0);
@@ -562,5 +617,195 @@ describe('Creem subscription state with persisted rows', () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe('Creem current-state reconciliation', () => {
+  let client: ReturnType<typeof createClient>;
+  beforeEach(async () => {
+    process.env.CREEM_API_KEY = 'key_test';
+    process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    client = createClient({ url: ':memory:' });
+    await client.executeMultiple(`CREATE TABLE payment (
+      id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
+      price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
+      trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO payment (id,subscription_id,status,paid,price_id,interval) VALUES
+      ('payment_creem','sub_creem_buyer','active',1,'PROD_monthly','month');`);
+    const db = drizzle(client);
+    dbMocks.update.mockImplementation(db.update.bind(db));
+    dbMocks.select.mockImplementation(db.select.bind(db));
+  });
+  afterEach(() => {
+    dbMocks.update.mockReset();
+    dbMocks.select.mockReset();
+    client.close();
+    vi.useRealTimers();
+  });
+  const row = async () =>
+    (await client.execute("SELECT * FROM payment WHERE id='payment_creem'"))
+      .rows[0];
+  const send = async (type: string, createdAt: number) => {
+    const event = JSON.parse(createSubscriptionPayload(type));
+    event.created_at = createdAt;
+    const body = JSON.stringify(event);
+    await new CreemProvider().handleWebhookEvent(
+      body,
+      createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex')
+    );
+  };
+
+  test.each([
+    'subscription.past_due',
+    'subscription.expired',
+    'subscription.unpaid',
+  ])('old %s cannot revoke a recovered subscription', async (type) => {
+    await send('subscription.paid', 2000);
+    await send(type, 1000);
+    expect(await row()).toMatchObject({ status: 'active', paid: 1 });
+    expect(mocks.getSubscription).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    'unpaid',
+    'paused',
+    'canceled',
+  ])('old paid events cannot reactivate a remotely %s subscription', async (status) => {
+    mocks.getSubscription.mockResolvedValue(currentSubscription(status));
+    await send('subscription.paid', 1000);
+    expect((await row()).status).toBe(status);
+  });
+
+  test('delayed and equal-timestamp events preserve the latest product and period', async () => {
+    const current = currentSubscription();
+    if (typeof current.product === 'string')
+      throw new Error('Expected expanded product');
+    current.product.id = 'PROD_yearly';
+    current.product.billingPeriod = 'every-year';
+    current.currentPeriodEndDate = new Date('2027-09-05T00:00:00Z');
+    mocks.getSubscription.mockResolvedValue(current);
+    await send('subscription.update', 2000);
+    await send('subscription.paid', 1000);
+    await send('subscription.update', 2000);
+    expect(await row()).toMatchObject({
+      price_id: 'PROD_yearly',
+      interval: 'year',
+      period_end: current.currentPeriodEndDate.getTime(),
+    });
+  });
+
+  test.each([
+    'trialing',
+    'scheduled_cancel',
+  ])('reads %s fields from the current subscription', async (status) => {
+    const current = currentSubscription(status);
+    mocks.getSubscription.mockResolvedValue(current);
+    await send('subscription.paid', 1000);
+    expect(await row()).toMatchObject({
+      status: status === 'trialing' ? 'trialing' : 'active',
+      cancel_at_period_end: status === 'scheduled_cancel' ? 1 : 0,
+      trial_start:
+        status === 'trialing'
+          ? current.currentPeriodStartDate!.getTime()
+          : null,
+      trial_end:
+        status === 'trialing' ? current.currentPeriodEndDate!.getTime() : null,
+    });
+  });
+
+  test('resolves an unexpanded remote product instead of using the old webhook product', async () => {
+    const current = currentSubscription();
+    const product = {
+      ...(current.product as object),
+      id: 'PROD_yearly',
+      billingPeriod: 'every-year',
+    };
+    current.product = 'PROD_yearly';
+    mocks.getSubscription.mockResolvedValue(current);
+    mocks.getProduct.mockResolvedValue(product);
+    await send('subscription.update', 1000);
+    expect(mocks.getProduct).toHaveBeenCalledExactlyOnceWith('PROD_yearly');
+    expect(await row()).toMatchObject({
+      price_id: 'PROD_yearly',
+      interval: 'year',
+    });
+  });
+
+  test.each([
+    'subscription',
+    'product',
+  ])('retries failed %s queries without changing the row', async (resource) => {
+    const before = await row();
+    if (resource === 'subscription') {
+      mocks.getSubscription.mockRejectedValueOnce(
+        new Error('temporary query failure')
+      );
+    } else {
+      mocks.getSubscription.mockResolvedValueOnce({
+        ...currentSubscription(),
+        product: 'PROD_monthly',
+      });
+      mocks.getProduct.mockRejectedValueOnce(
+        new Error('temporary query failure')
+      );
+    }
+    await expect(send('subscription.past_due', 1000)).rejects.toThrow(
+      'Failed to handle Creem webhook event'
+    );
+    expect(await row()).toEqual(before);
+    await expect(send('subscription.past_due', 1000)).resolves.toBeUndefined();
+    expect((await row()).status).toBe('active');
+  });
+
+  test('reconciles all rows for the subscription without changing another subscription', async () => {
+    await client.executeMultiple(`INSERT INTO payment (id,subscription_id,status,paid) VALUES
+      ('duplicate','sub_creem_buyer','active',1), ('other','sub_other','active',1);`);
+    mocks.getSubscription.mockResolvedValue(currentSubscription('unpaid'));
+    await send('subscription.paid', 1000);
+    const rows = (
+      await client.execute('SELECT id,status FROM payment ORDER BY id')
+    ).rows;
+    expect(rows).toEqual([
+      { id: 'duplicate', status: 'unpaid' },
+      { id: 'other', status: 'active' },
+      { id: 'payment_creem', status: 'unpaid' },
+    ]);
+  });
+
+  test('a slower concurrent snapshot fails and redelivery reads current state in the same clock tick', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-07T00:00:00Z'));
+    let release!: (value: ReturnType<typeof currentSubscription>) => void;
+    const held = new Promise<ReturnType<typeof currentSubscription>>(
+      (resolve) => {
+        release = resolve;
+      }
+    );
+    let started!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    mocks.getSubscription.mockImplementationOnce(() => {
+      started();
+      return held;
+    });
+    const slow = send('subscription.paid', 1000);
+    const rejected = expect(slow).rejects.toThrow(
+      'Failed to handle Creem webhook event'
+    );
+    await requested;
+    mocks.getSubscription.mockResolvedValue(currentSubscription('unpaid'));
+    await send('subscription.unpaid', 2000);
+    const newest = await row();
+    release(currentSubscription());
+    await rejected;
+    expect(await row()).toEqual(newest);
+    await send('subscription.paid', 1000);
+    expect(await row()).toMatchObject({
+      status: 'unpaid',
+      updated_at: Number(newest.updated_at) + 1,
+    });
   });
 });
