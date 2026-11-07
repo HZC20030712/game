@@ -20,6 +20,21 @@ Maintainer decision, translated: **"Payment provider migration is out of scope."
 - Changing the provider configuration does not migrate external customers or existing subscriptions. Supporting a provider migration while operating existing subscriptions would be a new business requirement.
 - This decision does not prevent fixes to overdue subscription recovery, webhook idempotency, or missing build configuration for the selected provider.
 
+## Defer the remaining Stripe edge cases without new evidence
+
+Confirmed on: 2026-11-07.
+
+Maintainer preference: **Accept very low-probability edge cases rather than repeatedly expanding payment fixes after each review.**
+
+The following two reviewed cases are deferred, not claimed to be fixed:
+
+- **Multiple local rows for one Stripe subscription:** synchronization selects the newest row, so an older eligible row could retain stale entitlement if duplicate rows exist. The reviewed creation scenario depended on additional conditions such as a missing checkout invoice ID; a normal Stripe Checkout path producing those duplicates has not been established. Keep the existing invoice uniqueness protection. Do not add subscription uniqueness migrations or record-merging logic solely for this hypothetical scenario. Revisit if real duplicate records or supported provider events establish a reproducible creation path.
+- **Subscription changes during first insertion:** update/delete events with no local row are acknowledged. If cancellation or another state change is processed between the initial remote read and local insertion, the inserted snapshot can be stale. Existing-row compare-and-swap protection does not cover this window. Accept this narrow timing risk for now; do not add ownership lookups, terminal-event storage or post-insert reconciliation solely to close it. Revisit if incidents, operating conditions or product requirements make the risk material.
+
+Future reviews should reference this decision instead of repeatedly listing these same cases as new blocking defects without new evidence. No numerical occurrence probability has been established. Preserve the existing webhook idempotency, current-state reconciliation, concurrency checks and known-period expiry checks; this decision does not justify removing those protections or ignoring ordinary payment failures, unauthorized access or duplicate charges.
+
+The Waffo refund case where an active subscription loses its billing-management entry point is separate and remains unresolved; it has not been accepted as a tradeoff by this decision.
+
 ## Preserve the existing session cookie cache policy
 
 Audit finding: session cookies are cached for one hour, and some custom admin APIs and file endpoints read cached sessions. After a ban, session revocation, or role downgrade, an old cookie may continue to reflect the previous state for a period of time.
@@ -82,6 +97,16 @@ Maintainer decision, translated: **"Ignore this issue; this is intentional. Anon
 - Do not add authentication, double opt-in, rate limiting, or changes to the re-subscription policy as part of this audit recommendation.
 - Preserve the verified-email gate for automatic subscriptions after signup. That authenticated signup flow is separate from the public newsletter form.
 - Revisit subscription restrictions only if product requirements change; anonymous access alone is not a defect to fix.
+
+## Keep newsletter status recovery without a manual retry button
+
+Confirmed on: 2026-11-07.
+
+Maintainer decision: **Do not add a manual retry button after a newsletter status query fails.**
+
+- Preserve the existing automatic query behavior and error handling. Users can refresh the page to retry a failed status query.
+- The absence of a dedicated manual retry button is an accepted user-experience tradeoff, not a defect to report repeatedly in subsequent reviews unless requirements change.
+- This decision concerns only the manual retry entry point. It does not exempt other newsletter errors from investigation or imply rejection of changes to subscription-switch behavior when the status is unknown.
 
 ## Keep Dashboard data as a demonstration
 

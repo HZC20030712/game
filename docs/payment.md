@@ -176,8 +176,11 @@ revision; it does not use Stripe's second-resolution `event.created` for orderin
 A signed `customer.subscription.deleted` event records terminal cancellation and
 advances the same revision. Canceled and incomplete-expired subscriptions are not
 reactivated under the same subscription ID. Subscription update and delete
-events without a local row are logged and acknowledged: checkout creates the row
-from a fresh Stripe read, so no state is lost. Provider read failures are retried.
+events without a local row are logged and acknowledged. Row creation reads the
+current Stripe subscription, but a state change between that read and insertion
+can still be missed. This narrow creation window and the conditional duplicate-row
+case are deferred under the [accepted implementation decisions](others/implementation-decisions.md#defer-the-remaining-stripe-edge-cases-without-new-evidence),
+not guaranteed absent. Provider read failures are retried.
 Duplicate events may trigger another current-state read, but do not replay the
 one-time purchase notification or restore refunded Lifetime access.
 
