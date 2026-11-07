@@ -3,7 +3,7 @@ import { createClient } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createCheckout: vi.fn(),
@@ -393,6 +393,12 @@ describe('Creem provider boundary', () => {
 });
 
 describe('Creem subscription state with persisted rows', () => {
+  afterEach(() => {
+    // Never retain implementations bound to a test's closed database client.
+    dbMocks.update.mockReset();
+    dbMocks.select.mockReset();
+  });
+
   test('applies lifecycle events and keeps cancellation terminal', async () => {
     process.env.CREEM_API_KEY = 'key_test';
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
@@ -508,17 +514,53 @@ describe('Creem subscription state with persisted rows', () => {
     }
   });
 
-  test('rejects missing event timestamps rather than guessing processing order', async () => {
+  test('rejects malformed subscription payloads before accessing a working database', async () => {
     process.env.CREEM_API_KEY = 'key_test';
     process.env.CREEM_WEBHOOK_SECRET = WEBHOOK_SECRET;
-    const event = JSON.parse(createSubscriptionPayload('subscription.paid'));
-    delete event.created_at;
-    const body = JSON.stringify(event);
-    const signature = createHmac('sha256', WEBHOOK_SECRET)
-      .update(body)
-      .digest('hex');
-    await expect(
-      new CreemProvider().handleWebhookEvent(body, signature)
-    ).rejects.toThrow('Failed to handle Creem webhook event');
+    const client = createClient({ url: ':memory:' });
+    try {
+      await client.executeMultiple(`CREATE TABLE payment (
+        id TEXT PRIMARY KEY, subscription_id TEXT, status TEXT, paid INTEGER,
+        price_id TEXT, interval TEXT, period_start INTEGER, period_end INTEGER,
+        trial_start INTEGER, trial_end INTEGER, cancel_at_period_end INTEGER,
+        updated_at INTEGER
+      );
+      INSERT INTO payment (id,subscription_id,status,paid) VALUES
+        ('payment_creem','sub_creem_buyer','unpaid',0);
+      `);
+      const db = drizzle(client);
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      const before = (await client.execute('SELECT * FROM payment')).rows;
+      const event = JSON.parse(createSubscriptionPayload('subscription.paid'));
+      // The SDK validates the subscription object, not the envelope timestamp.
+      delete event.object.product;
+      const body = JSON.stringify(event);
+      const signature = createHmac('sha256', WEBHOOK_SECRET)
+        .update(body)
+        .digest('hex');
+      await expect(
+        new CreemProvider().handleWebhookEvent(body, signature)
+      ).rejects.toThrow('Failed to handle Creem webhook event');
+      expect(dbMocks.update).not.toHaveBeenCalled();
+      expect(dbMocks.select).not.toHaveBeenCalled();
+      expect((await client.execute('SELECT * FROM payment')).rows).toEqual(
+        before
+      );
+
+      // Prove this same database can process and persist a valid webhook.
+      await dispatchSubscriptionEvent('subscription.paid');
+      expect(dbMocks.update).toHaveBeenCalledOnce();
+      expect(
+        (await client.execute('SELECT * FROM payment')).rows[0]
+      ).toMatchObject({
+        status: 'active',
+        paid: 1,
+        price_id: 'PROD_monthly',
+        interval: 'month',
+      });
+    } finally {
+      client.close();
+    }
   });
 });
