@@ -1,6 +1,9 @@
 import { fetchList } from '@/lib/list-query-error';
 import { privateQueryKey } from '@/auth/private-query-cache';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import {
+  usePrivateUserId,
+  usePrivateMutationUserId,
+} from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
 import { listUsers } from '@/api/users';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -79,7 +82,7 @@ export function useUsers(
  */
 export function useBanUser() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: usersKeys.all(userId),
     mutationFn: async (opts: {
@@ -106,7 +109,7 @@ export function useBanUser() {
  */
 export function useUnbanUser() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: usersKeys.all(userId),
     mutationFn: async (opts: { userId: string }) => {

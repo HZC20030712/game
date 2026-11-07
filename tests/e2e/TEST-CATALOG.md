@@ -100,6 +100,8 @@ verified users.
 - Cancel old private queries on authentication changes; delayed responses must
   not repopulate the removed cache. Public cache entries remain available.
 - Retain pagination placeholders only within the same user's query scope.
+- Refresh the same user's session while API key creation is pending. After the
+  response arrives, display the one-time secret and include the key in the list.
 
 ### Customer Mapping Protection
 

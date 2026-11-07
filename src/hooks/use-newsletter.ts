@@ -1,5 +1,8 @@
 import { privateQueryKey } from '@/auth/private-query-cache';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import {
+  usePrivateUserId,
+  usePrivateMutationUserId,
+} from '@/hooks/use-private-user';
 import {
   getNewsletterStatus,
   subscribeNewsletter,
@@ -24,7 +27,7 @@ export function useNewsletterStatus(email: string | undefined) {
 
 export function useSubscribeNewsletter() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: privateQueryKey(userId, 'newsletter'),
     mutationFn: (email: string) => subscribeNewsletter({ data: { email } }),
@@ -38,7 +41,7 @@ export function useSubscribeNewsletter() {
 
 export function useUnsubscribeNewsletter() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: privateQueryKey(userId, 'newsletter'),
     mutationFn: (_email: string) => unsubscribeNewsletter(),

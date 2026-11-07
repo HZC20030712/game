@@ -191,6 +191,51 @@ test('cross-tab sign-in clears the previous account key list and secret dialog',
   await second.close();
 });
 
+test('same-user session refresh preserves pending API key creation callbacks', async ({
+  page,
+  request,
+}) => {
+  const user = await registerE2EUser(request);
+  await loginByForm(page, user);
+  await page.goto('/settings/apikeys');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route('**/api/auth/api-key/create', async (route) => {
+    const response = await route.fetch();
+    started();
+    await held;
+    await route.fulfill({ response });
+  });
+  const name = `refresh-key-${Date.now()}`;
+  try {
+    await page.getByTestId('api-key-create-trigger').click();
+    await page
+      .getByTestId('api-key-create-dialog')
+      .locator('#key-name')
+      .fill(name);
+    await page.getByTestId('api-key-create-submit').click();
+    await requested;
+    await page.evaluate(async () => {
+      const moduleUrl = '/src/auth/client.ts';
+      const { authClient } = await import(/* @vite-ignore */ moduleUrl);
+      await authClient.$store.atoms.session.get().refetch();
+    });
+  } finally {
+    release();
+  }
+  const secret = page.getByTestId('api-key-secret-dialog');
+  await expect(secret).toBeVisible();
+  expect(await secret.locator('input[readonly]').inputValue()).not.toBe('');
+  await secret.getByTestId('api-key-secret-done').click();
+  await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible();
+});
+
 test('cross-tab signout removes private UI and requires authentication', async ({
   page,
   context,

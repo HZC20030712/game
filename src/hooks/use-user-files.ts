@@ -1,5 +1,8 @@
 import { fetchList } from '@/lib/list-query-error';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import {
+  usePrivateUserId,
+  usePrivateMutationUserId,
+} from '@/hooks/use-private-user';
 import {
   privateQueryKey,
   keepPreviousUserData,
@@ -43,7 +46,7 @@ export function useUserFiles(pageIndex: number, pageSize: number) {
  */
 export function useDeleteUserFile() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: userFilesKeys.all(userId),
     mutationFn: (id: string) => deleteUserFile({ data: { id } }),
@@ -58,7 +61,7 @@ export function useDeleteUserFile() {
  */
 export function useUploadUserFile() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: userFilesKeys.all(userId),
     mutationFn: async (params: {
@@ -87,7 +90,7 @@ export function useUploadUserFile() {
  */
 export function useUploadUserAvatar() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
   return useMutation({
     mutationKey: userFilesKeys.all(userId),
     mutationFn: async (file: File) => {

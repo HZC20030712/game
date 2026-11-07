@@ -9,7 +9,10 @@ cannot enable a private query or display another user's cached result.
 `usePrivateUserId` supplies the confirmed identity. Read functions consume the
 query's AbortSignal, including TanStack Start server functions and Better Auth
 requests. Mutation invalidation targets the owning user's keys; checkout return
-also invalidates that user's billing query.
+also invalidates that user's billing query. Mutations use
+`usePrivateMutationUserId`, which retains the session user during background
+revalidation so pending operations keep their per-call callbacks. Actual identity
+changes still change mutation keys and remount the protected layout.
 
 The Query provider cancels and removes private queries on successful sign-in,
 sign-up, sign-out and impersonation changes. It removes private

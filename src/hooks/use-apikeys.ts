@@ -1,5 +1,8 @@
 import { ListQueryError } from '@/lib/list-query-error';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import {
+  usePrivateUserId,
+  usePrivateMutationUserId,
+} from '@/hooks/use-private-user';
 import {
   privateQueryKey,
   keepPreviousUserData,
@@ -44,7 +47,7 @@ export function useApiKeys(pageIndex: number, pageSize: number) {
 
 export function useCreateApiKey() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
 
   return useMutation({
     mutationKey: apiKeysKeys.all(userId),
@@ -65,7 +68,7 @@ export function useCreateApiKey() {
 
 export function useDeleteApiKey() {
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const userId = usePrivateMutationUserId();
 
   return useMutation({
     mutationKey: apiKeysKeys.all(userId),
