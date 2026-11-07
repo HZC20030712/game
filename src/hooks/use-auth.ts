@@ -1,5 +1,5 @@
 import { privateQueryKey } from '@/auth/private-query-cache';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import { usePrivateSession } from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -8,7 +8,7 @@ export const userAccountsKeys = {
 };
 
 export function useUserAccounts(requestedUserId: string | undefined) {
-  const currentUserId = usePrivateUserId();
+  const { userId: currentUserId, isReady } = usePrivateSession();
   const userId = currentUserId === requestedUserId ? currentUserId : undefined;
   return useQuery({
     queryKey: userAccountsKeys.list(userId ?? ''),
@@ -21,7 +21,7 @@ export function useUserAccounts(requestedUserId: string | undefined) {
         return accounts.data;
       throw new Error('Failed to fetch user accounts');
     },
-    enabled: !!userId,
+    enabled: isReady && !!userId,
   });
 }
 

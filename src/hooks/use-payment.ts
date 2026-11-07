@@ -1,6 +1,6 @@
 import { getCurrentPlan } from '@/api/payment';
 import { privateQueryKey } from '@/auth/private-query-cache';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import { usePrivateSession } from '@/hooks/use-private-user';
 import { useQuery } from '@tanstack/react-query';
 
 export const paymentKeys = {
@@ -9,11 +9,11 @@ export const paymentKeys = {
 };
 
 export function useCurrentPlan(enabled = true) {
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   return useQuery({
     queryKey: paymentKeys.currentPlan(userId),
     queryFn: ({ signal }) => getCurrentPlan({ signal }),
-    enabled: enabled && !!userId,
+    enabled: enabled && isReady,
     refetchOnWindowFocus: true,
   });
 }

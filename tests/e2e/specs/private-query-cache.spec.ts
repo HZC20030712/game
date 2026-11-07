@@ -43,6 +43,49 @@ test.afterEach(async ({ request }) => {
   await cleanupE2EUsers(request);
 });
 
+test('same-user session refresh preserves the password form draft', async ({
+  page,
+  request,
+}) => {
+  const user = await registerE2EUser(request);
+  await loginByForm(page, user);
+  await page.goto('/settings/security');
+  const currentPassword = page.locator('input[name="currentPassword"]');
+  const newPassword = page.locator('input[name="newPassword"]');
+  await currentPassword.fill(user.password);
+  await newPassword.fill('Draft-password-2026!');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route('**/api/auth/get-session*', async (route) => {
+    started();
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.evaluate(async () => {
+      const moduleUrl = '/src/auth/client.ts';
+      const { authClient } = await import(/* @vite-ignore */ moduleUrl);
+      void authClient.$store.atoms.session.get().refetch();
+    });
+    await requested;
+    await expect(currentPassword).toBeHidden();
+    // Retained values prove the form stayed mounted while its layout was hidden.
+    await expect(currentPassword).toHaveValue(user.password);
+    await expect(newPassword).toHaveValue('Draft-password-2026!');
+  } finally {
+    release();
+  }
+  await expect(currentPassword).toBeVisible();
+  await expect(currentPassword).toHaveValue(user.password);
+  await expect(newPassword).toHaveValue('Draft-password-2026!');
+});
+
 for (const resource of ['files', 'apikeys'] as const) {
   test(`same-document identity switch isolates ${resource} before the new request resolves`, async ({
     page,

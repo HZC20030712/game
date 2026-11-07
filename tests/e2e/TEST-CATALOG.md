@@ -100,6 +100,9 @@ verified users.
 - Cancel old private queries on authentication changes; delayed responses must
   not repopulate the removed cache. Public cache entries remain available.
 - Retain pagination placeholders only within the same user's query scope.
+- Hold an ordinary same-user session refresh while the password form has a
+  draft. Hide protected controls during revalidation without unmounting the
+  form, then restore both inputs unchanged after the session is confirmed.
 - Refresh the same user's session while API key creation is pending. After the
   response arrives, display the one-time secret and include the key in the list.
 - Hold session revalidation with a secret dialog open. Its portaled content and

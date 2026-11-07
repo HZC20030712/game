@@ -6,7 +6,11 @@ lists all use this scope. Pagination placeholders are reused only within the
 same confirmed user identity. A missing, pending, refreshing or failed session
 cannot enable a private query or display another user's cached result.
 
-`usePrivateUserId` supplies the confirmed identity. Read functions consume the
+`usePrivateSession` supplies a stable user identity and a separate `isReady`
+query gate. During ordinary background revalidation, private query keys retain
+the same user while `enabled` becomes false. Cached account-provider data stays
+attached, so password forms do not switch branches and lose their drafts.
+Read functions consume the
 query's AbortSignal, including TanStack Start server functions and Better Auth
 requests. Mutation invalidation targets the owning user's keys; checkout return
 also invalidates that user's billing query. Mutations use

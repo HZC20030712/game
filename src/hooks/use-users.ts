@@ -1,7 +1,7 @@
 import { fetchList } from '@/lib/list-query-error';
 import { privateQueryKey } from '@/auth/private-query-cache';
 import {
-  usePrivateUserId,
+  usePrivateSession,
   usePrivateMutationUserId,
 } from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
@@ -40,9 +40,9 @@ export function useUsers(
   sorting: UsersSortingState,
   filters: SimpleFilter[]
 ) {
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   return useQuery({
-    enabled: !!userId,
+    enabled: isReady,
     queryKey: usersKeys.list(userId, {
       pageIndex,
       pageSize,

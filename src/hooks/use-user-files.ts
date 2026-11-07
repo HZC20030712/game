@@ -1,6 +1,6 @@
 import { fetchList } from '@/lib/list-query-error';
 import {
-  usePrivateUserId,
+  usePrivateSession,
   usePrivateMutationUserId,
 } from '@/hooks/use-private-user';
 import {
@@ -27,7 +27,7 @@ export const userFilesKeys = {
  * Fetches a list of user files
  */
 export function useUserFiles(pageIndex: number, pageSize: number) {
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   return useQuery({
     queryKey: userFilesKeys.list(userId, { pageIndex, pageSize }),
     queryFn: ({ signal }) =>
@@ -36,7 +36,7 @@ export function useUserFiles(pageIndex: number, pageSize: number) {
         signal,
         fetch: fetchList,
       }),
-    enabled: !!userId,
+    enabled: isReady,
     placeholderData: (data, query) => keepPreviousUserData(userId, data, query),
   });
 }

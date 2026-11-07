@@ -1,5 +1,5 @@
 import { paymentKeys } from '@/hooks/use-payment';
-import { usePrivateUserId } from '@/hooks/use-private-user';
+import { usePrivateSession } from '@/hooks/use-private-user';
 import { m } from '@/locale/paraglide/messages';
 import { checkPaymentCompletion } from '@/api/payment';
 import {
@@ -104,7 +104,7 @@ export function PaymentCard({
 }: PaymentCardProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   const safeCallback = getSafePaymentCallback(callback) ?? '/settings/billing';
   const [status, setStatus] = useState<PaymentStatus>(() =>
     sessionId ? 'processing' : 'failed'
@@ -142,7 +142,7 @@ export function PaymentCard({
   }, [sessionId, status]);
   // On success: invalidate currentPlan then redirect to callback
   useEffect(() => {
-    if (status !== 'success' || !userId) return;
+    if (status !== 'success' || !userId || !isReady) return;
     const run = async () => {
       await queryClient.invalidateQueries({
         queryKey: paymentKeys.currentPlan(userId),
@@ -153,7 +153,7 @@ export function PaymentCard({
       navigate({ to: safeCallback });
     };
     run();
-  }, [status, safeCallback, queryClient, navigate, userId]);
+  }, [status, safeCallback, queryClient, navigate, userId, isReady]);
   const { title, description } = getStatusContent(status);
   return (
     <div className="flex min-h-[60vh] items-center justify-center">

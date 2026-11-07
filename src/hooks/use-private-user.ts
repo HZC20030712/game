@@ -1,13 +1,13 @@
 import { authClient } from '@/auth/client';
 
-/** Do not send private requests using an identity still being revalidated. */
-export function usePrivateUserId() {
+/** Keep cache identity stable while pausing queries during revalidation. */
+export function usePrivateSession() {
   const { data, isPending, isRefetching, error } = authClient.useSession();
-  return !isPending && !isRefetching && !error ? data?.user.id : undefined;
+  const userId = !isPending && !error ? data?.user.id : undefined;
+  return { userId, isReady: !!userId && !isRefetching };
 }
 
 /** Keep pending mutations attached during same-user session revalidation. */
 export function usePrivateMutationUserId() {
-  const { data, isPending, error } = authClient.useSession();
-  return !isPending && !error ? data?.user.id : undefined;
+  return usePrivateSession().userId;
 }

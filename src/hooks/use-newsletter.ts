@@ -1,6 +1,6 @@
 import { privateQueryKey } from '@/auth/private-query-cache';
 import {
-  usePrivateUserId,
+  usePrivateSession,
   usePrivateMutationUserId,
 } from '@/hooks/use-private-user';
 import {
@@ -16,11 +16,11 @@ export const newsletterKeys = {
 };
 
 export function useNewsletterStatus(email: string | undefined) {
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   return useQuery({
     queryKey: newsletterKeys.status(userId, email ?? ''),
     queryFn: ({ signal }) => getNewsletterStatus({ signal }),
-    enabled: !!userId && !!email,
+    enabled: isReady && !!email,
     staleTime: 5 * 60 * 1000,
   });
 }

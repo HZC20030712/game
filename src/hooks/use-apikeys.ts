@@ -1,6 +1,6 @@
 import { ListQueryError } from '@/lib/list-query-error';
 import {
-  usePrivateUserId,
+  usePrivateSession,
   usePrivateMutationUserId,
 } from '@/hooks/use-private-user';
 import {
@@ -19,7 +19,7 @@ export const apiKeysKeys = {
 };
 
 export function useApiKeys(pageIndex: number, pageSize: number) {
-  const userId = usePrivateUserId();
+  const { userId, isReady } = usePrivateSession();
   return useQuery({
     queryKey: apiKeysKeys.list(userId, { pageIndex, pageSize }),
     queryFn: async ({ signal }) => {
@@ -40,7 +40,7 @@ export function useApiKeys(pageIndex: number, pageSize: number) {
       const items = result.data?.apiKeys ?? [];
       return { items, total: result.data?.total ?? 0 };
     },
-    enabled: !!userId,
+    enabled: isReady,
     placeholderData: (data, query) => keepPreviousUserData(userId, data, query),
   });
 }
