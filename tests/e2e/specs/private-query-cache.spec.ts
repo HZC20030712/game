@@ -43,7 +43,7 @@ test.afterEach(async ({ request }) => {
   await cleanupE2EUsers(request);
 });
 
-test('same-user session refresh preserves the password form draft', async ({
+test('same-user session refresh keeps the password form usable and preserves edits', async ({
   page,
   request,
 }) => {
@@ -74,16 +74,15 @@ test('same-user session refresh preserves the password form draft', async ({
       void authClient.$store.atoms.session.get().refetch();
     });
     await requested;
-    await expect(currentPassword).toBeHidden();
-    // Retained values prove the form stayed mounted while its layout was hidden.
     await expect(currentPassword).toHaveValue(user.password);
     await expect(newPassword).toHaveValue('Draft-password-2026!');
+    await newPassword.fill('Edited-during-refresh-2026!');
   } finally {
     release();
   }
   await expect(currentPassword).toBeVisible();
   await expect(currentPassword).toHaveValue(user.password);
-  await expect(newPassword).toHaveValue('Draft-password-2026!');
+  await expect(newPassword).toHaveValue('Edited-during-refresh-2026!');
 });
 
 for (const resource of ['files', 'apikeys'] as const) {
@@ -189,7 +188,6 @@ test('cross-tab sign-in clears the previous account key list and secret dialog',
     await switchUser(second, b);
     await sessionRequest;
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId('api-key-create-trigger')).not.toBeVisible();
   } finally {
     releaseSession();
   }
@@ -280,7 +278,7 @@ test('same-user session refresh preserves pending API key creation callbacks', a
 });
 
 for (const changeUser of [false, true]) {
-  test(`session revalidation hides portaled secrets and ${changeUser ? 'discards them for a new user' : 'restores them for the same user'}`, async ({
+  test(`session refresh ${changeUser ? 'discards the secret dialog after confirming a new user' : 'keeps the secret dialog usable for the same user'}`, async ({
     page,
     request,
   }) => {
@@ -288,7 +286,8 @@ for (const changeUser of [false, true]) {
     const b = changeUser ? await registerE2EUser(request) : a;
     await loginByForm(page, a);
     await page.goto('/settings/apikeys');
-    await createKey(page, `portal-secret-${Date.now()}`, false);
+    const name = `portal-secret-${Date.now()}`;
+    await createKey(page, name, false);
     const dialog = page.getByTestId('api-key-secret-dialog');
     const secret = await dialog.locator('input[readonly]').inputValue();
     if (changeUser) {
@@ -321,8 +320,11 @@ for (const changeUser of [false, true]) {
         void authClient.$store.atoms.session.get().refetch();
       });
       await requested;
-      await expect(dialog).not.toBeVisible();
-      await expect(page.getByTestId('api-key-secret-done')).not.toBeVisible();
+      if (!changeUser) {
+        await expect(dialog.locator('input[readonly]')).toHaveValue(secret);
+        await dialog.getByTestId('api-key-secret-done').click();
+        await expect(dialog).toHaveCount(0);
+      }
     } finally {
       release();
     }
@@ -332,10 +334,10 @@ for (const changeUser of [false, true]) {
       );
       await expect(dialog).toHaveCount(0);
     } else {
-      await expect(dialog).toBeVisible();
-      expect(await dialog.locator('input[readonly]').inputValue()).toBe(secret);
-      await dialog.getByTestId('api-key-secret-done').click();
       await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByRole('row').filter({ hasText: name })
+      ).toBeVisible();
     }
   });
 }

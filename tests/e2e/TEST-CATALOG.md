@@ -94,20 +94,20 @@ verified users.
 - Sign out as A and sign in as B without reloading the document. Files and API
   keys must belong to B, including while B's requests are pending.
 - Switch identity from another tab. Hold the receiving tab's session response
-  to verify private controls and A's transient API key secret are unavailable
-  during revalidation. After B is confirmed, create and dismiss B's one-time
+  to verify A's transient API key secret is discarded on the identity-change
+  notification. After B is confirmed, create and dismiss B's one-time
   secret without a document reload and verify B's key list.
 - Cancel old private queries on authentication changes; delayed responses must
   not repopulate the removed cache. Public cache entries remain available.
 - Retain pagination placeholders only within the same user's query scope.
 - Hold an ordinary same-user session refresh while the password form has a
-  draft. Hide protected controls during revalidation without unmounting the
-  form, then restore both inputs unchanged after the session is confirmed.
+  draft. Keep the form usable during revalidation, allow further edits, and
+  retain both inputs after the session is confirmed.
 - Refresh the same user's session while API key creation is pending. After the
   response arrives, display the one-time secret and include the key in the list.
-- Hold session revalidation with a secret dialog open. Its portaled content and
-  controls must be unavailable; restore the secret for the same user, or discard
-  it when refreshed cookies identify another user without a storage notification.
+- Refresh the session with a secret dialog open. Keep its controls usable for
+  the same user; discard the dialog when refreshed cookies identify another
+  user without a storage notification.
 
 ### Customer Mapping Protection
 

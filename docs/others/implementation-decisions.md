@@ -46,6 +46,24 @@ Maintainer decision, translated: **"Ignore this issue."**
 - This decision concerns the delay in applying those state changes. It does not remove existing authentication, role, or file ownership checks, and it does not require removing database checks already used by other flows.
 - Reporting success when an admin ban or unban operation returns an error is a separate defect and remains in scope for repair.
 
+## Keep private UI available during background session refresh
+
+Confirmed on: 2026-11-09.
+
+Maintainer decision: **Do not hide private pages or portaled dialogs while an
+existing session is being revalidated in the background.**
+
+- Keep the current interface usable and preserve form drafts and open dialogs
+  during ordinary background refresh.
+- Do not add authentication-specific visibility context to Dialog, AlertDialog,
+  Sheet or Drawer. Hiding all private UI before the refreshed identity is known
+  is not a template requirement.
+- Preserve user-scoped query keys, cache cleanup on authentication changes,
+  layout remounting on identity changes, and initial loading and auth-error guards.
+- When an identity change is detected only by a session refresh, the previous
+  interface may remain visible until that refresh resolves. This is accepted;
+  server-side authorization and ownership checks still apply.
+
 ## Keep AI calls available as a public demo
 
 The audit proposed authentication, entitlement checks, atomic quota reservation, concurrency limits, IP/user rate limits, and an overall budget for paid AI calls such as image, speech, and text generation.

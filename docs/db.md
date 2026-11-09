@@ -9,7 +9,7 @@ src/db/
 ├── index.ts       # getDb() using env.DB (cloudflare:workers); exports only getDb
 ├── schema.ts      # Re-exports all tables and builds `schema` from auth.schema + app.schema
 ├── auth.schema.ts # Better Auth: user, session, account, verification, apikey + relations
-├── app.schema.ts  # Application tables: payment, files, account lifecycle + relations
+├── app.schema.ts  # Application tables: payment, files + relations
 ├── types.ts       # User, ApiKey, UserFiles, Payment ($inferSelect from tables)
 └── migrations/    # Drizzle-generated SQL and meta
 ```

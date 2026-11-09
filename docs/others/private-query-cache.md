@@ -4,7 +4,8 @@ Private TanStack Query keys use `['private', userId, resource, ...params]`.
 Files, API keys, billing, linked login accounts, newsletter status and admin user
 lists all use this scope. Pagination placeholders are reused only within the
 same confirmed user identity. A missing, pending, refreshing or failed session
-cannot enable a private query or display another user's cached result.
+cannot enable a private query. During background refresh, the existing user's
+interface stays available until the session result confirms the identity.
 
 `usePrivateSession` supplies a stable user identity and a separate `isReady`
 query gate. During ordinary background revalidation, private query keys retain
@@ -31,12 +32,12 @@ confirmed again.
 
 The protected layout remounts its contents when the user changes or an identity
 change notification arrives. This also clears local private state outside Query,
-such as the one-time API key dialog. Ordinary session revalidation temporarily
-hides the layout while retaining form state for the same user. The visibility
-boundary also reaches Dialog, AlertDialog, Sheet and Drawer portals through React
-context: their portal roots are hidden and inert while identity is revalidated.
-The portal contents stay mounted so a same-user refresh retains one-time secrets
-and pending operations; an actual identity change still remounts the layout.
+such as the one-time API key dialog. Ordinary background session revalidation
+keeps the layout and open dialogs mounted and usable, retaining form drafts,
+one-time secrets and pending operations for the same user. Dialog, AlertDialog,
+Sheet and Drawer have no authentication-specific visibility handling. An actual
+identity change still remounts the layout; initial session loading and session
+errors remain handled by the protected layout's auth guard.
 
 Removing a mutation from the client cache does not undo a server mutation that
 has already started. Server-side authorization and ownership checks remain

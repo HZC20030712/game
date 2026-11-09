@@ -4,7 +4,6 @@ import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "@/lib/utils"
-import { usePrivateUIHidden } from "@/components/shared/private-ui-boundary"
 import { Button } from "@/components/ui/button"
 import { IconX } from "@tabler/icons-react"
 
@@ -21,8 +20,7 @@ function SheetClose({ ...props }: SheetPrimitive.Close.Props) {
 }
 
 function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
-  const hidden = usePrivateUIHidden()
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} hidden={hidden || props.hidden} inert={hidden || props.inert} />
+  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {

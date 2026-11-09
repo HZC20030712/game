@@ -2,7 +2,6 @@ import { AUTH_CHANGE_EVENT } from '@/auth/private-query-cache';
 import { DashboardSidebar } from '@/components/layout/dashboard-sidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Spinner } from '@/components/ui/spinner';
-import { PrivateUIBoundary } from '@/components/shared/private-ui-boundary';
 import { authClient } from '@/auth/client';
 import { Routes } from '@/lib/routes';
 import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
@@ -16,12 +15,7 @@ import { useEffect, useState, type ReactNode } from 'react';
  * use with Outlet as children
  */
 export function SidebarLayout({ children }: { children: ReactNode }) {
-  const {
-    data: session,
-    isPending,
-    isRefetching,
-    error,
-  } = authClient.useSession();
+  const { data: session, isPending, error } = authClient.useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const [identityEpoch, setIdentityEpoch] = useState(0);
@@ -66,21 +60,19 @@ export function SidebarLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PrivateUIBoundary hidden={isRefetching}>
-      <SidebarProvider
-        key={`${session.user.id}:${identityEpoch}`}
-        className="min-h-svh flex"
-        style={
-          {
-            '--sidebar-width': 'calc(var(--spacing) * 72)',
-            '--header-height': 'calc(var(--spacing) * 12)',
-          } as React.CSSProperties
-        }
-      >
-        <DashboardSidebar user={session.user} variant="inset" />
-        <SidebarInset>{children}</SidebarInset>
-      </SidebarProvider>
-    </PrivateUIBoundary>
+    <SidebarProvider
+      key={`${session.user.id}:${identityEpoch}`}
+      className="min-h-svh flex"
+      style={
+        {
+          '--sidebar-width': 'calc(var(--spacing) * 72)',
+          '--header-height': 'calc(var(--spacing) * 12)',
+        } as React.CSSProperties
+      }
+    >
+      <DashboardSidebar user={session.user} variant="inset" />
+      <SidebarInset>{children}</SidebarInset>
+    </SidebarProvider>
   );
 }
 
