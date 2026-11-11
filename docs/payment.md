@@ -201,7 +201,11 @@ one-time purchase notification or restore refunded Lifetime access.
 
 3. **Creem Dashboard**:
    - Create Products for Pro (monthly/yearly) and Lifetime.
-   - Webhook: Settings → Webhooks → Add endpoint: `https://your-domain.com/api/webhooks/creem`
+4. **Webhook registration (API preferred)**:
+   - Creem exposes `GET /v1/webhooks`, `POST /v1/webhooks`, `PATCH /v1/webhooks/{id}` and `GET /v1/webhooks/{id}/secret`. API keys need `webhooks:read` / `webhooks:write` access. Use `https://test-api.creem.io` for Test Mode and `https://api.creem.io` for production.
+   - When a local tunnel URL changes, update the existing test endpoint with only the new `url`. Verify its original signing secret matches `CREEM_WEBHOOK_SECRET` and remains unchanged; preserve its event subscriptions and enabled status. A Dashboard visit is not required with a suitable API key.
+   - The installed SDK 1.4.4 lacks webhook management methods; direct REST requests work without upgrading it. See the [local Creem setup guide](../tests/e2e/creem/README.md#3-configure-the-creem-test-mode-webhook-through-the-api) for the verified procedure and [official API reference](https://docs.creem.io/api-reference/endpoint/update-webhook).
+   - Dashboard fallback: Settings → Webhooks → Add endpoint: `https://your-domain.com/api/webhooks/creem`.
      Events handled by the provider: `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.update`, `subscription.trialing`, `subscription.scheduled_cancel`, `subscription.canceled`, `subscription.expired`, `subscription.past_due`, `subscription.unpaid`, `subscription.paused`. Other events are logged and ignored. `subscription.expired` remains recoverable and maps to `past_due`; only `subscription.canceled` is terminal. `subscription.unpaid` suspends access after collection attempts are exhausted.
 
 ### Key differences from Stripe
