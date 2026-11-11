@@ -188,18 +188,13 @@ function getLocalObjects(databaseId: string, options: Options) {
 }
 
 function importSql(databaseId: string, sqlPath: string, options: Options) {
-  const file = `${sqlPath}.json`;
-  fs.writeFileSync(
-    file,
-    JSON.stringify({ sql: fs.readFileSync(sqlPath, 'utf8') }),
-    { mode: 0o600 }
-  );
+  // cf reads a multi-statement SQL file directly with --sql @<path>.
   runCf([
     'd1',
     'raw',
     databaseId,
-    '--body',
-    `@${file}`,
+    '--sql',
+    `@${sqlPath}`,
     '--local',
     '--persist-to',
     options.persistTo ?? LOCAL_STATE_PATH,

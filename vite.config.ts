@@ -73,8 +73,8 @@ export function createViteConfig(
       // https://developers.cloudflare.com/workers/vite-plugin/
       cloudflare({
         // Optional credentials become text bindings in local development only.
-        config: (worker) => {
-          if (command !== 'serve') return;
+        config: (loadedConfig) => {
+          if (command !== 'serve' || !loadedConfig.worker) return loadedConfig;
           const keys = paymentEnvDir
             ? Object.keys(localEnv)
             : [...OPTIONAL_WORKER_ENV_KEYS];
@@ -83,7 +83,13 @@ export function createViteConfig(
               .filter((key) => localEnv[key] !== undefined)
               .map((key) => [key, bindings.text(localEnv[key]!)])
           );
-          worker.env = { ...worker.env, ...localBindings };
+          return {
+            ...loadedConfig,
+            worker: {
+              ...loadedConfig.worker,
+              env: { ...loadedConfig.worker.env, ...localBindings },
+            },
+          };
         },
         persistState: process.env.E2E_PERSIST_PATH
           ? { path: process.env.E2E_PERSIST_PATH }

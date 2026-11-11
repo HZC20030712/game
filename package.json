@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.30.3",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.23.0 || ^24.22.0 || >=26.12.0"
   },
   "type": "module",
   "scripts": {
@@ -54,7 +54,7 @@
     "@base-ui/react": "^1.9.0",
     "@beehiiv/sdk": "^0.1.9",
     "@better-auth/api-key": "1.6.33",
-    "@cloudflare/vite-plugin": "2.0.0-beta.sha-52b0dc0e9",
+    "@cloudflare/vite-plugin": "2.0.0-beta.v.15",
     "@fontsource/bricolage-grotesque": "^5.2.10",
     "@hookform/resolvers": "^5.9.2",
     "@inlang/paraglide-js": "^2.29.0",
@@ -157,6 +157,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "auth": "1.6.33",
+    "cf": "1.0.0-beta.30",
     "drizzle-kit": "^0.31.10",
     "knip": "^5.84.1",
     "react-email": "5.2.10",
@@ -166,7 +167,6 @@
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vite": "^8.3.4",
-    "vitest": "4.1.12",
-    "cf": "1.0.0-beta.12"
+    "vitest": "4.1.12"
   }
 }

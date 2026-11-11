@@ -14,9 +14,21 @@ nor the installed project executables contain Wrangler. See
 ## Re-validation on current main
 
 On 2026-11-11 the migration was reapplied on main `59998e08` (Vite 8,
-bundle budgets, stricter CI, and the production smoke suite). The pinned
-`cf@1.0.0-beta.12` and `@cloudflare/vite-plugin@2.0.0-beta.sha-52b0dc0e9`
-support Vite 8 and were retained unchanged.
+bundle budgets, stricter CI, and the production smoke suite), and upgraded
+from `cf@1.0.0-beta.12` and `@cloudflare/vite-plugin@2.0.0-beta.sha-52b0dc0e9`
+to `cf@1.0.0-beta.30` and `@cloudflare/vite-plugin@2.0.0-beta.v.15`:
+
+- Local D1 commands now exit on their own; the beta.12 process-exit patch
+  was removed. A migration, a 2,000-row query, and an invalid SQL statement
+  confirmed completion, complete output, and a non-zero exit on failure.
+- `cf d1 raw --sql @<file>` replaces the JSON request wrapper for local SQL
+  imports. Triggers and string literals containing `;` or `--` were imported
+  unchanged.
+- Secret uploads use `cf workers secrets bulk --secrets @<file>`, which sends
+  the documented `secrets` request field.
+- The plugin's `config` hook now receives and returns the complete
+  configuration.
+- CF still has no D1 export command; the Export API fallback remains.
 
 | Check | Result |
 | --- | --- |
@@ -31,6 +43,7 @@ support Vite 8 and were retained unchanged.
 | Local Playwright (`pnpm e2e`) | 88 passed |
 | Built Worker smoke (`pnpm e2e:production`) | 2 passed |
 | Local D1 migration and admin lookup | Passed |
+| Payment E2E Vite config with placeholder Stripe keys | Worker started and served `/api/ping` |
 | Production prebuilt deployment dry run | Passed |
 
 Payment sandbox suites and the remote resource checks below were not
@@ -94,10 +107,11 @@ and AI providers were not separately certified through live provider calls.
 
 ## Remaining compatibility considerations
 
-CF and the required Vite plugin are pinned beta versions. Local D1 commands
-need the tracked CF beta.12 process-exit patch. D1 snapshot export needs the
-official API fallback accepted for this migration. Both accommodations are
-documented in [CF workflow](./cf-cli.md).
+CF and the required Vite plugin are pinned beta versions. CF requires
+Node.js `^22.23.0`, `^24.22.0`, or `>=26.12.0`. D1 snapshot export still
+needs the official API fallback, documented in [CF workflow](./cf-cli.md).
+The plugin now generates Worker source maps by default, and `cf deploy`
+uploads them; this was not previously enabled.
 
 Local persistence moved to `.cloudflare/state`; existing `.wrangler` data
 is retained and ignored, and needs explicit migration if it is still useful.
