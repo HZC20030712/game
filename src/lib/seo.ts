@@ -30,11 +30,14 @@ export function seo(
     type?: 'website' | 'article';
     canonicalLocale?: Locale;
     alternateLocales?: readonly Locale[];
+    /** Canonical query string, including the leading question mark. */
+    search?: string;
   }
 ) {
   const currentLocale = getLocale();
   const canonicalLocale = options.canonicalLocale ?? currentLocale;
-  const url = getCanonicalUrlForLocale(path, canonicalLocale);
+  const urlPath = `${path}${options.search ?? ''}`;
+  const url = getCanonicalUrlForLocale(urlPath, canonicalLocale);
   const image = options.image ?? getOgImage();
   const localized = isLocalizedPath(path);
   const alternateLocales = options.alternateLocales ?? locales;
@@ -44,14 +47,14 @@ export function seo(
           ...alternateLocales.map((locale) => ({
             rel: 'alternate',
             hrefLang: localeConfig[locale].hreflang,
-            href: getCanonicalUrlForLocale(path, locale),
+            href: getCanonicalUrlForLocale(urlPath, locale),
           })),
           ...(alternateLocales.includes(baseLocale)
             ? [
                 {
                   rel: 'alternate',
                   hrefLang: 'x-default',
-                  href: getCanonicalUrlForLocale(path, baseLocale),
+                  href: getCanonicalUrlForLocale(urlPath, baseLocale),
                 },
               ]
             : []),
