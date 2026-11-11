@@ -36,6 +36,7 @@
     "**/node_modules": true,
     "**/routeTree.gen.ts": true,
     "dist": true,
+    ".cloudflare": true,
     ".wrangler": true,
     ".tanstack": true,
     ".content-collections": true,

@@ -1,0 +1,111 @@
+# CF migration validation
+
+First validated on 2026-10-05 in an isolated worktree based on main
+`23cf30ef`, then re-validated on main `59998e08` (see below). `.env` and
+`.env.production` were copied from main without changing their contents;
+payment tests override only the test runtime and temporary webhook signing
+secret as needed.
+
+The template's development, build, deployment, types, D1 maintenance,
+secret upload, CI, and test setup now use CF. Neither the dependency tree
+nor the installed project executables contain Wrangler. See
+[CF workflow](./cf-cli.md) for commands and configuration details.
+
+## Re-validation on current main
+
+On 2026-11-11 the migration was reapplied on main `59998e08` (Vite 8,
+bundle budgets, stricter CI, and the production smoke suite). The pinned
+`cf@1.0.0-beta.12` and `@cloudflare/vite-plugin@2.0.0-beta.sha-52b0dc0e9`
+support Vite 8 and were retained unchanged.
+
+| Check | Result |
+| --- | --- |
+| Install and postinstall type generation | Passed; no Wrangler package |
+| Lint (`pnpm lint`) | Passed |
+| Locale parity (`pnpm locale:check`) | 793 keys matched |
+| Unit tests (`pnpm test`) | 70 files, 1,024 tests passed |
+| Production build (`pnpm build`) | Passed |
+| Type check (`pnpm typecheck`) | Passed |
+| Route budgets (`pnpm budget:check`) | 11 routes passed |
+| Unused code (`pnpm knip`) | No issues |
+| Local Playwright (`pnpm e2e`) | 88 passed |
+| Built Worker smoke (`pnpm e2e:production`) | 2 passed |
+| Local D1 migration and admin lookup | Passed |
+| Production prebuilt deployment dry run | Passed |
+
+Payment sandbox suites and the remote resource checks below were not
+repeated; they need sandbox credentials, webhook forwarding, and isolated
+Cloudflare resources.
+
+## Initial validation evidence
+
+Validated on 2026-10-05 against main `23cf30ef`:
+
+| Check | Result |
+| --- | --- |
+| Frozen lockfile install and postinstall type generation | Passed |
+| Biome and Vitest (`pnpm check`) | 21 files, 148 tests passed |
+| TypeScript (`pnpm exec tsc --noEmit`) | Passed |
+| Production build (`pnpm build`) | Passed |
+| Local Playwright (`pnpm e2e`) | 31 passed |
+| Built Worker smoke (`pnpm e2e:production`) | 1 passed, including disabled E2E helper |
+| Stripe Test Mode | 7 passed |
+| Creem sandbox | 5 passed |
+| Waffo sandbox | 4 passed |
+| Locale parity | 796 keys matched |
+| Production prebuilt deployment dry run | Passed |
+
+Stripe used Stripe CLI forwarding. Creem and Waffo used new, temporary
+sandbox webhook endpoints pointing through a temporary Cloudflare tunnel.
+Their existing webhook endpoints were not edited. The final Creem/Waffo
+runs allowed one Playwright retry but passed every case on the first attempt.
+A preceding Creem attempt encountered an external TLS connection failure,
+also reproduced outside the Worker. A preceding Waffo attempt encountered
+localhost IPv6 connection refusal; the test runner now prefers IPv4 while
+preserving the localhost authentication origin and existing Node options.
+
+## Remote evidence and cleanup
+
+Created an independent Worker, D1 database, KV namespace, and R2 bucket
+with the test name `tanstarter-cf-migration-20261005-a2e5`. Verified:
+
+- All six D1 migrations, raw queries, and remote admin promotion through CF.
+- R2 object and KV key write/read roundtrips.
+- Official D1 SQL snapshot export and CF local import, including a repeated
+  overwrite and preservation of the migration history and admin user.
+- Full template deployment with a secrets file, bulk upload of 33 existing
+  environment values, and a subsequent deployment retaining those secrets.
+- The CI sequence: build, then `cf deploy --prebuilt --mode production`.
+- HTTP 200 for public pages, localized pages, auth session, health,
+  sitemap, and robots; browser hydration and pricing interval interaction.
+- No configured private credential values embedded in production bundles
+  or generated build configuration.
+
+Deleted the test Worker, R2 object and bucket, KV namespace, and D1 database
+with CF. Subsequent CF resource lists confirmed that all four resources
+were absent. Deleted both temporary payment webhook endpoints and confirmed
+absence through their provider APIs; stopped the temporary tunnel.
+
+The production Worker and its resources were not deployed to or migrated.
+The remote test used workers.dev and disabled logpush; production custom
+domain routing and logpush were preserved in configuration but were not
+exercised against the production account resources. Mail, newsletter, OAuth,
+and AI providers were not separately certified through live provider calls.
+
+## Remaining compatibility considerations
+
+CF and the required Vite plugin are pinned beta versions. Local D1 commands
+need the tracked CF beta.12 process-exit patch. D1 snapshot export needs the
+official API fallback accepted for this migration. Both accommodations are
+documented in [CF workflow](./cf-cli.md).
+
+Local persistence moved to `.cloudflare/state`; existing `.wrangler` data
+is retained and ignored, and needs explicit migration if it is still useful.
+
+The separate project-initialization CLI still invokes Wrangler and writes
+`wrangler.jsonc`. It needs its planned migration before it can initialize
+this template revision. That CLI was inspected as a reference and was not
+changed as part of this work.
+
+Detailed command logs and private verification data are kept in the ignored
+`.cloudflare/` directory in this worktree. No credentials are included here.

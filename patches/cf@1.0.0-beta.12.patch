@@ -1,0 +1,16 @@
+diff --git a/bin/cf b/bin/cf
+index 14c6a5110f0d95a5740b0b95a5ee35b1a9cbd66e..938b51b9dc931e1e59a3d17c8cc90dbdae1dd0d1 100755
+--- a/bin/cf
++++ b/bin/cf
+@@ -48,6 +48,11 @@ const { CliExit, main } = await import("../dist/index.mjs");
+ 
+ try {
+ 	await main();
++	// main has awaited command completion and cleanup. Local runtime watchers
++	// must not keep a completed one-shot CLI command alive.
++	await new Promise((resolve) => process.stdout.write("", resolve));
++	await new Promise((resolve) => process.stderr.write("", resolve));
++	process.exit(process.exitCode ?? 0);
+ } catch (err) {
+ 	// `main()` is the sole error-rendering site — it calls `handleError`
+ 	// before rethrowing the original error so tests can catch it on the

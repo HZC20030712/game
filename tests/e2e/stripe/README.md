@@ -155,7 +155,7 @@ pnpm e2e:stripe
 ```
 
 The default isolated port is `3019`. The runner creates a separate
-`.wrangler/e2e-stripe-state` D1 state directory, applies migrations, starts
+`.cloudflare/e2e-stripe-state` D1 state directory, applies migrations, starts
 Vite in `e2e` mode, and forwards Stripe events to that same port. It passes the
 temporary CLI webhook secret into the Worker automatically.
 

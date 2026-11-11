@@ -128,7 +128,7 @@ File routes with server handlers (e.g. `routes/api/storage/file.ts`) call `auth.
 ## Configuration and environment
 
 - **websiteConfig.auth** (`src/config/website.ts`): `enable`, `enableGoogleLogin`, `enableCredentialLogin`.
-- **D1**: Configure `d1_databases` in `wrangler.jsonc` with binding name **`DB`**; `getDb()` uses `env.DB`.
+- **D1**: Configure `worker.env.DB` in `cloudflare.config.ts` using `bindings.d1()`; `getDb()` uses `env.DB`.
 - **Mail**: Verification and password reset depend on the Mail module (see [Mail](./mail.md)).
 - **Google OAuth**: Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in server env. Full list: [Env](./env.md).
 

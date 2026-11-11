@@ -207,7 +207,7 @@ Then run the suite:
 pnpm e2e:creem
 ```
 
-The runner creates a separate `.wrangler/e2e-creem-state` D1 state directory,
+The runner creates a separate `.cloudflare/e2e-creem-state` D1 state directory,
 applies migrations, starts Vite in `e2e` mode, and runs the monthly, yearly,
 Lifetime, declined-card, and scheduled-cancellation scenarios. To run a
 subset:

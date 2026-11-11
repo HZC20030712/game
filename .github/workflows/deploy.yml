@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       NODE_OPTIONS: '--max-old-space-size=4096'
-      # --- Cloudflare credentials (needed by cf-typegen in postinstall) ---
+      # --- Cloudflare credentials for resource commands and deployment ---
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_DATABASE_ID: ${{ secrets.CLOUDFLARE_DATABASE_ID }}
@@ -75,4 +75,4 @@ jobs:
         run: pnpm typecheck
 
       - name: Deploy to Cloudflare Workers
-        run: pnpm exec wrangler deploy
+        run: pnpm exec cf deploy --prebuilt --mode production

@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.STRIPE_E2E_PORT ?? 3019);
 const baseURL = `http://127.0.0.1:${port}`;
-const persistPath = './.wrangler/e2e-stripe-state';
+const persistPath = './.cloudflare/e2e-stripe-state';
 
 export default defineConfig({
   testDir: './tests/e2e/stripe',
@@ -21,8 +21,9 @@ export default defineConfig({
     command: [
       `E2E_PERSIST_PATH=${persistPath} pnpm exec tsx scripts/prepare-e2e-state.ts`,
       [
-        'pnpm exec wrangler d1 migrations apply',
-        '$(pnpm -s exec tsx scripts/get-db-name.ts)',
+        'pnpm exec cf d1 migrations apply',
+        '$(pnpm -s exec tsx scripts/get-db-id.ts)',
+        '--dir src/db/migrations',
         '--local',
         `--persist-to ${persistPath}`,
       ].join(' '),

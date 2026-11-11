@@ -1,15 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
-import { getD1Database } from './parse-wrangler';
-
-type DatabaseTarget = 'local' | 'remote';
-
-interface D1StatementResult {
-  results?: unknown[];
-  success?: boolean;
-  error?: string;
-}
+import { getD1Database } from './cloudflare-config';
+import { queryD1 } from './cf-cli';
 
 interface UserRow {
   id: string;
@@ -85,67 +77,6 @@ export function setAdminRole(email: string, queryD1: QueryD1): SetAdminResult {
   return { status: 'updated', user: updatedUser };
 }
 
-function parseD1Output(stdout: string): Record<string, unknown>[] {
-  let payload: unknown;
-
-  try {
-    payload = JSON.parse(stdout);
-  } catch {
-    throw new Error('Wrangler returned invalid JSON output');
-  }
-
-  if (!Array.isArray(payload) || payload.length !== 1) {
-    throw new Error('Wrangler returned an unexpected D1 response');
-  }
-
-  const statement = payload[0] as D1StatementResult;
-  if (statement.success !== true) {
-    throw new Error(statement.error ?? 'D1 query failed');
-  }
-
-  if (!statement.results) return [];
-  if (!Array.isArray(statement.results)) {
-    throw new Error('Wrangler returned invalid D1 results');
-  }
-
-  return statement.results.map((row) => {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) {
-      throw new Error('Wrangler returned an invalid D1 result row');
-    }
-    return row as Record<string, unknown>;
-  });
-}
-
-function createD1Query(databaseName: string, target: DatabaseTarget): QueryD1 {
-  return (sql) => {
-    const result = spawnSync(
-      'wrangler',
-      [
-        'd1',
-        'execute',
-        databaseName,
-        `--${target}`,
-        '--command',
-        sql,
-        '--json',
-      ],
-      {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }
-    );
-
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      throw new Error(
-        result.stderr.trim() || result.stdout.trim() || 'Wrangler failed'
-      );
-    }
-
-    return parseD1Output(result.stdout);
-  };
-}
-
 function printUsage(): void {
   console.error('Usage:');
   console.error('  pnpm db:admin:local <email>');
@@ -169,12 +100,11 @@ function main(): void {
 
   const database = getD1Database();
   if (!database) {
-    throw new Error('D1 database not found in wrangler.jsonc');
+    throw new Error('D1 database not found in cloudflare.config.ts');
   }
 
-  const result = setAdminRole(
-    emailResult.data,
-    createD1Query(database.name, target)
+  const result = setAdminRole(emailResult.data, (sql) =>
+    queryD1(database.id, sql, target)
   );
 
   if (result.status === 'not-found') {

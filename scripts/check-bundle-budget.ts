@@ -3,10 +3,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Manifest } from 'vite';
 import { z } from 'zod';
+import { BUILD_ASSETS_PATH } from './cloudflare-config';
 import { collectRouteAssets, measureRouteAssets } from './lib/bundle-budget';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const clientDir = resolve(root, 'dist/client');
+const clientDir = resolve(root, BUILD_ASSETS_PATH);
 const reportPath = resolve(root, '.output/analyze/route-budgets.json');
 const configPath = resolve(root, process.argv[2] ?? 'bundle-budget.json');
 const configSchema = z.object({

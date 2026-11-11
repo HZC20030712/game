@@ -5,11 +5,11 @@ The project uses **T3 Env** (`@t3-oss/env-core`) for type-safe validation:
 | Source | File | When | Prefix / source |
 |--------|------|------|------------------|
 | **clientEnv** | `src/env/client.ts` | Build time (Vite) | `VITE_*` from `import.meta.env` |
-| **serverEnv** | `src/env/server.ts` | Runtime (Worker) | `process.env` (Wrangler vars/secrets) |
+| **serverEnv** | `src/env/server.ts` | Runtime (Worker) | `process.env` (CF bindings/secrets) |
 
 **Rule of thumb:** Use **clientEnv** for values inlined at build (public URLs, analytics IDs, feature keys). Use **serverEnv** for secrets and server-only config (API keys, webhook secrets). Deployment target is **Cloudflare Workers**.
 
-> The payment providers (`src/payment/provider/stripe.ts`, `creem.ts`, `waffo.ts`) read their secrets from `process.env` directly instead of `serverEnv`. The variables are still declared in `serverEnv` for validation, and the Stripe and Creem E2E runners inject them through the Cloudflare Vite plugin (`vite.config.ts`).
+> The payment providers (`src/payment/provider/stripe.ts`, `creem.ts`, `waffo.ts`) read their secrets from `process.env` directly instead of `serverEnv`. The variables are still declared in `serverEnv` for validation, and the Stripe, Creem, and Waffo E2E runners inject them through the Cloudflare Vite plugin (`vite.config.ts`).
 
 ---
 
@@ -48,7 +48,7 @@ Values are read by Vite from `.env*` during `pnpm dev` / `pnpm build` and inline
 | **Chat & support** | | | |
 | `VITE_CRISP_WEBSITE_ID` | Crisp chat | No | In production only, `CrispChat` loads the SDK after browser idle time when set |
 
-Do **not** put `VITE_*` in Wrangler `vars` or `wrangler secret`—they are build-time only.
+`VITE_*` values are public build-time configuration. `VITE_BASE_URL` is also read by Better Auth on the server, so it must be available as a Worker binding with the same URL. `sync-worker-secrets` retains the existing production env-file workflow; do not put private credentials behind a `VITE_` prefix.
 
 ### Payment configuration checks
 
@@ -100,7 +100,7 @@ Analytics components and the Crisp/client scripts only render when `import.meta.
 
 Read at **Worker request time**. Used for secrets, API keys, and server-only config.
 
-**Where to set:** Local → `.env.local` (loaded into `process.env` by the dev process). Cloudflare Workers → **`wrangler secret put <NAME>`** for secrets, or **`vars`** in `wrangler.jsonc` for non-sensitive values. With `nodejs_compat_populate_process_env` enabled, vars and secrets appear on `process.env`. D1/R2/KV and other **bindings** are accessed via `env.DB`, `env.BUCKET`, `env.CACHE`, etc., not `process.env`.
+**Where to set:** Local → `.env.local` (loaded into `process.env` by the dev process). Cloudflare Workers → **`pnpm sync-worker-secrets`** for secrets, or **`bindings.text()`** in `cloudflare.config.ts` for non-sensitive values. With `nodejs_compat_populate_process_env` enabled, vars and secrets appear on `process.env`. D1/R2/KV and other **bindings** are accessed via `env.DB`, `env.BUCKET`, `env.CACHE`, etc., not `process.env`.
 
 ### Variables
 
@@ -186,7 +186,6 @@ These are read by CLI tools and scripts, not by the Worker.
 |----------|---------|-------|
 | `CLOUDFLARE_DATABASE_ID` | `drizzle.config.ts` (`db:generate`, `db:push`, `db:studio:remote`) | D1 database ID; also needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` |
 | `WAFFO_STORE_ID` | `scripts/setup-waffo.ts` | Waffo store to configure |
-| `WRANGLER_BIN` | `scripts/sync-d1-remote-to-local.ts` | Override the wrangler binary |
 | `GITHUB_REPOSITORY` | `scripts/sync-github-secrets.ts` | Target `owner/name` when `--repo` is not passed |
 
 ### E2E variables
@@ -196,7 +195,7 @@ These are read by CLI tools and scripts, not by the Worker.
 | `PLAYWRIGHT_BASE_URL` | All Playwright configs | Target URL (local server or tunnel) |
 | `PORT` | `playwright.config.ts` | Local E2E port (default `3000`) |
 | `CI` | Playwright configs | Enables retries and the GitHub reporter |
-| `E2E_PERSIST_PATH` | `vite.config.ts`, `scripts/prepare-e2e-state.ts` | Isolated local D1/R2/KV state (must stay inside `.wrangler/`) |
+| `E2E_PERSIST_PATH` | `vite.config.ts`, `scripts/prepare-e2e-state.ts` | Isolated local D1/R2/KV state (must stay inside `.cloudflare/`) |
 | `STRIPE_E2E_PORT` | `scripts/run-stripe-e2e.ts` | See [Stripe E2E](../tests/e2e/stripe/README.md) |
 | `CREEM_E2E_PORT` | `scripts/run-creem-e2e.ts` | See [Creem E2E](../tests/e2e/creem/README.md) |
 | `WAFFO_E2E_PORT` | `scripts/run-waffo-e2e.ts` | See [Waffo E2E](../tests/e2e/waffo/README.md) |
@@ -204,7 +203,7 @@ These are read by CLI tools and scripts, not by the Worker.
 All three payment runners use `scripts/run-payment-e2e.ts` and
 `vite.payment-e2e.config.ts` to inject only the selected provider credentials
 and a fixed E2E `BETTER_AUTH_SECRET`. Stripe injects the webhook secret returned
-by its CLI listener. An isolated temporary Worker configuration excludes the
+by its CLI listener. An isolated temporary env directory excludes the
 developer's `.dev.vars` and is removed when Playwright exits. The regular
 `vite.config.ts` contains no payment-specific test configuration.
 
@@ -214,7 +213,7 @@ Vite mode `e2e` (`vite dev --mode e2e`) is not an env variable but changes runti
 
 ## 3. Worker bindings
 
-Bindings are configured in `wrangler.jsonc`, not `serverEnv`.
+Bindings are configured in `cloudflare.config.ts`, not `serverEnv`.
 
 | Binding | Resource | Used by |
 |---------|----------|---------|
@@ -229,7 +228,7 @@ Bindings are configured in `wrangler.jsonc`, not `serverEnv`.
 `getBaseUrl()` in `src/lib/urls.ts` reads **clientEnv.VITE_BASE_URL** (build-time).
 
 - **Local:** Set in `.env.local` or omit to use default `http://localhost:3000`.
-- **Production:** Set in the **build environment** (e.g. `.env.production` or CI). You do **not** set it in Worker runtime vars.
+- **Production:** Set in the **build environment** (e.g. `.env.production` or CI), and provide the same `VITE_BASE_URL` at Worker runtime for Better Auth.
 
 ---
 
@@ -239,7 +238,7 @@ Bindings are configured in `wrangler.jsonc`, not `serverEnv`.
 |------------------|-----------------|--------|
 | `.env.local` | Present during `pnpm dev` | Build + runtime locally; git-ignored |
 | `.env.production` | During `pnpm build` | Production build (e.g. `VITE_BASE_URL`); do not commit secrets |
-| `wrangler.jsonc` `vars` | Worker runtime | Non-sensitive config → `process.env` when nodejs compat is on |
-| `wrangler secret put <NAME>` | Worker runtime | Secrets → `process.env` |
+| `cloudflare.config.ts` `bindings.text()` | Worker runtime | Non-sensitive config → `process.env` when nodejs compat is on |
+| `pnpm sync-worker-secrets` | Worker runtime | Secrets → `process.env` |
 
 Copy **`.env.example`** to **`.env.local`** and fill in values. See module docs ([Auth](./auth.md), [Mail](./mail.md), [Payment](./payment.md), etc.) for which vars each feature needs.

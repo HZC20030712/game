@@ -16,7 +16,7 @@ unless requirements have changed.
 ```bash
 pnpm dev                    # Dev server on port 3000
 pnpm build                  # Production build
-pnpm deploy                 # Build + deploy to Cloudflare Workers
+pnpm run deploy             # Build + deploy to Cloudflare Workers
 
 pnpm test                   # Vitest unit tests (tests/unit/**/*.test.ts)
 pnpm test:watch             # Vitest in watch mode
@@ -54,7 +54,7 @@ pnpm db:admin:remote <email># Promote a user to admin in remote D1
 pnpm auth:schema:generate   # Regenerate Better Auth schema → src/db/auth.schema.ts
 pnpm email:dev              # React Email preview on port 3333
 pnpm cf-typegen             # Generate Cloudflare Worker types (also runs on postinstall)
-pnpm sync-worker-secrets    # wrangler secret bulk .env.production
+pnpm sync-worker-secrets    # CF bulk secrets from .env.production
 pnpm sync-github-secrets    # Sync .env.production to GitHub secrets + deploy.yml env
 ```
 
@@ -112,7 +112,7 @@ Two schema files merged in `src/db/schema.ts`:
 
 Types inferred from tables in `src/db/types.ts`. Access via `getDb()` from `src/db/index.ts` (it exports only `getDb`; import tables from `@/db/auth.schema`, `@/db/app.schema`, or `@/db/schema`).
 
-### Cloudflare Bindings (wrangler.jsonc)
+### Cloudflare Bindings (cloudflare.config.ts)
 - `DB` — D1 database binding
 - `BUCKET` — R2 storage binding
 - `CACHE` — KV namespace for the cache module
@@ -195,7 +195,7 @@ the outcome more directly than rendered UI.
 
 The test-only helper route `src/routes/api/e2e/users.ts` is disabled unless Vite runs locally in dev with `--mode e2e` (`import.meta.env.DEV === true` and `import.meta.env.MODE === 'e2e'`) and the request sends the matching `x-e2e-secret` header (hardcoded in the route and `tests/e2e/fixtures/test-data.ts`). Keep E2E test accounts scoped to `e2e-*@example.test`.
 
-`pnpm e2e` starts its own server via `playwright.config.ts`: it resets `.wrangler/e2e-state`, applies D1 migrations there, and runs `vite dev --mode e2e`. Payment sandbox suites (`e2e:stripe`, `e2e:creem`, `e2e:waffo`) use their own Playwright configs and runner scripts; see the READMEs under `tests/e2e/<provider>/`.
+`pnpm e2e` starts its own server via `playwright.config.ts`: it resets `.cloudflare/e2e-state`, applies D1 migrations there, and runs `vite dev --mode e2e`. Payment sandbox suites (`e2e:stripe`, `e2e:creem`, `e2e:waffo`) use their own Playwright configs and runner scripts; see the READMEs under `tests/e2e/<provider>/`.
 
 ## Commit Messages
 

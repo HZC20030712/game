@@ -9,7 +9,7 @@ pnpm build:analyze
 Runs the normal production build with a client-only visualizer. Open
 `.output/analyze/client.html` to inspect module sizes and import relationships.
 The report includes gzip and Brotli estimates. It is generated locally, outside
-`dist/client`, so it is not deployed with the application. The visualizer is a
+the CF Build Output assets directory, so it is not deployed with the application. The visualizer is a
 development dependency and only runs when `ANALYZE=true`.
 
 ```bash
@@ -54,7 +54,8 @@ receives the compiled HTML needed to display the selected content.
 
 ## Measurement
 
-Vite emits `dist/client/.vite/manifest.json`. Each configured route counts:
+Vite emits the client manifest at
+`.cloudflare/output/v0/workers/default/assets/.vite/manifest.json`. Each configured route counts:
 
 - The client entry and its static imports (including the root route).
 - All emitted splits for the route's listed source files, including explicitly

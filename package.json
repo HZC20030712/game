@@ -7,8 +7,8 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "vite dev --port 3000",
-    "build": "vite build",
+    "dev": "cf dev",
+    "build": "cf build",
     "build:analyze": "ANALYZE=true pnpm build",
     "build:budget": "pnpm build && pnpm budget:check",
     "budget:check": "tsx scripts/check-bundle-budget.ts",
@@ -32,13 +32,13 @@
     "locale:sort": "tsx scripts/sort-locale-keys.ts",
     "locale:check": "tsx scripts/check-locale-keys.ts",
     "locale:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/locale/paraglide --strategy url cookie baseLocale --emit-ts-declarations --is-server 'import.meta.env?.SSR === true'",
-    "deploy": "pnpm run build && wrangler deploy",
+    "deploy": "cf deploy",
     "postinstall": "pnpm run cf-typegen",
     "assets:generate": "tsx scripts/generate-image-assets.ts",
     "email:dev": "pnpm run locale:compile && email dev --dir src/mail/templates --port 3333",
     "sync-github-secrets": "tsx scripts/sync-github-secrets.ts",
-    "sync-worker-secrets": "wrangler secret bulk .env.production",
-    "cf-typegen": "wrangler types --env-interface Env",
+    "sync-worker-secrets": "tsx scripts/sync-worker-secrets.ts",
+    "cf-typegen": "cf workers types",
     "auth:schema:generate": "NODE_OPTIONS='--require tsconfig-paths/register' auth generate --yes --output src/db/auth.schema.ts",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
@@ -47,14 +47,14 @@
     "db:sync:local": "tsx scripts/sync-d1-remote-to-local.ts",
     "db:admin:local": "tsx scripts/set-admin.ts --local",
     "db:admin:remote": "tsx scripts/set-admin.ts --remote",
-    "db:migrate:local": "wrangler d1 migrations apply $(tsx scripts/get-db-name.ts) --local",
-    "db:migrate:remote": "wrangler d1 migrations apply $(tsx scripts/get-db-name.ts) --remote"
+    "db:migrate:local": "cf d1 migrations apply $(tsx scripts/get-db-id.ts) --dir src/db/migrations --local --persist-to .cloudflare/state",
+    "db:migrate:remote": "cf d1 migrations apply $(tsx scripts/get-db-id.ts) --dir src/db/migrations"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@beehiiv/sdk": "^0.1.9",
     "@better-auth/api-key": "1.6.33",
-    "@cloudflare/vite-plugin": "^1.64.0",
+    "@cloudflare/vite-plugin": "2.0.0-beta.sha-52b0dc0e9",
     "@fontsource/bricolage-grotesque": "^5.2.10",
     "@hookform/resolvers": "^5.9.2",
     "@inlang/paraglide-js": "^2.29.0",
@@ -167,6 +167,6 @@
     "typescript": "^5.7.2",
     "vite": "^8.3.4",
     "vitest": "4.1.12",
-    "wrangler": "^4.151.1"
+    "cf": "1.0.0-beta.12"
   }
 }

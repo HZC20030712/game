@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.PORT ?? 3020);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
-const persistPath = './.wrangler/e2e-state';
+const persistPath = './.cloudflare/e2e-state';
 const runtimeEnv = [
   `E2E_PERSIST_PATH=${persistPath}`,
   `VITE_BASE_URL=${baseURL}`,
@@ -24,8 +24,9 @@ export default defineConfig({
     command: [
       'pnpm exec tsx scripts/prepare-e2e-state.ts',
       [
-        'pnpm exec wrangler d1 migrations apply',
-        '$(pnpm -s exec tsx scripts/get-db-name.ts)',
+        'pnpm exec cf d1 migrations apply',
+        '$(pnpm -s exec tsx scripts/get-db-id.ts)',
+        '--dir src/db/migrations',
         '--local',
         `--persist-to ${persistPath}`,
       ].join(' '),

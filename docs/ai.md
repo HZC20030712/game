@@ -48,7 +48,7 @@ src/components/ai/
 
 All three are read in `src/env/server.ts` (Zod-validated via `@t3-oss/env-core`) and accessed inside server functions through `serverEnv`.
 
-> There is **no** Workers AI binding in `wrangler.jsonc` — every Workers AI call goes through the public REST endpoint so the same code works in CI / external runtimes too. Set the secrets with `wrangler secret put CLOUDFLARE_ACCOUNT_ID` (etc.) in production.
+> There is **no** Workers AI binding in `cloudflare.config.ts` — every Workers AI call goes through the public REST endpoint so the same code works in CI / external runtimes too. Set the secrets with `pnpm sync-worker-secrets` in production.
 
 Web search additionally requires AI Gateway credits or a provider key stored
 on the `default` Gateway. It reuses the existing Cloudflare credentials.
@@ -195,4 +195,4 @@ Each preset prompt explicitly tells the model to *keep the original facial featu
 - **`@fal-ai/client`** — transitive dependency of `@tanstack/ai-fal`; queues + polls fal jobs.
 - **`@tanstack/ai-react`** — declared as a dependency but currently unused in `src/`; kept for chat-style integrations.
 
-No Cloudflare AI binding is required (`AI` was removed from `wrangler.jsonc`) — every Workers AI call uses the REST API.
+No Cloudflare AI binding is required (`AI` was removed from `cloudflare.config.ts`) — every Workers AI call uses the REST API.

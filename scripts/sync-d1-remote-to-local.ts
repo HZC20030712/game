@@ -1,9 +1,14 @@
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
+import { parseEnv } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { loadEnv } from 'vite';
+import { runCf, queryD1 } from './cf-cli';
+import { getD1Database, LOCAL_STATE_PATH } from './cloudflare-config';
+import { exportD1 } from './export-d1';
 
 type D1Object = {
   sql?: string;
@@ -11,25 +16,8 @@ type D1Object = {
   name: string;
 };
 
-type D1QueryResult = {
-  results?: D1Object[];
-  success?: boolean;
-};
-
-type D1DatabaseConfig = {
-  binding?: string;
-  database_name?: string;
-  database_id?: string;
-};
-
-type WranglerConfig = {
-  d1_databases?: D1DatabaseConfig[];
-  env?: Record<string, { d1_databases?: D1DatabaseConfig[] }>;
-};
-
 type Options = {
   assumeYes: boolean;
-  config?: string;
   database?: string;
   env?: string;
   envFiles: string[];
@@ -41,7 +29,7 @@ type Options = {
 
 type TargetDatabase = {
   binding?: string;
-  id?: string;
+  id: string;
   name: string;
 };
 
@@ -87,13 +75,7 @@ function parseArgs(argv: string[]): Options {
       continue;
     }
 
-    if (arg === '--config' || arg === '-c') {
-      options.config = readArgValue(argv, index, arg);
-      index += 1;
-      continue;
-    }
-
-    if (arg === '--env' || arg === '-e') {
+    if (arg === '--mode' || arg === '--env' || arg === '-e') {
       options.env = readArgValue(argv, index, arg);
       index += 1;
       continue;
@@ -128,21 +110,18 @@ function readArgValue(argv: string[], index: number, arg: string) {
 }
 
 function printHelp() {
-  console.log(`Usage:
-  pnpm db:sync:local -- --yes
-  pnpm db:sync:local -- --database <database_name_or_binding>
-  pnpm db:sync:local -- --env production --database <database_name_or_binding>
-
+  console.log(`Usage: pnpm db:sync:local -- --yes
 Options:
-  --database, --db <value>   D1 database name or binding. Required when multiple D1 bindings exist.
-  --binding <value>          Alias for --database.
-  --env, -e <name>           Wrangler environment to use.
-  --config, -c <path>        Wrangler config path.
-  --env-file <path>          Forwarded to Wrangler. Can be passed multiple times.
-  --persist-to <path>        Local D1 persistence directory for wrangler d1 execute --local.
-  --keep-dump                Keep the downloaded SQL dump in the temp directory.
-  --verbose                  Print full Wrangler output, including the temporary export URL.
-  --yes, -y                  Skip the destructive local overwrite confirmation.
+  --database, --db, --binding <value>  Configured D1 name, binding or ID.
+  --mode <name>                      Environment file mode (default: development).
+  --env-file <path>                  Additional credential file; repeatable.
+  --persist-to <path>                Local state directory (default: .cloudflare/state).
+  --keep-dump                        Keep the downloaded SQL dump.
+  --verbose                          Print progress.
+  --yes, -y                          Confirm destructive local overwrite.
+
+D1 export uses the official Export API until CF provides an export command.
+It requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
 `);
 }
 
@@ -150,300 +129,21 @@ function quoteIdentifier(identifier: string) {
   return `"${identifier.replaceAll('"', '""')}"`;
 }
 
-function getWranglerCommand() {
-  return process.env.WRANGLER_BIN || 'wrangler';
-}
-
-function runWrangler(args: string[], options: Options) {
-  if (options.verbose) {
-    const result = spawnSync(getWranglerCommand(), args, {
-      shell: false,
-      stdio: 'inherit',
-    });
-
-    if (result.status !== 0) {
-      process.exit(result.status ?? 1);
-    }
-
-    return '';
-  }
-
-  const result = spawnSync(getWranglerCommand(), args, {
-    encoding: 'utf8',
-    shell: false,
-  });
-
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
-    process.exit(result.status ?? 1);
-  }
-
-  printWranglerSummary(result.stdout);
-  return result.stdout;
-}
-
-function readWrangler(args: string[]) {
-  const result = spawnSync(getWranglerCommand(), args, {
-    encoding: 'utf8',
-    shell: false,
-  });
-
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
-    process.exit(result.status ?? 1);
-  }
-
-  return result.stdout;
-}
-
-function printWranglerSummary(stdout: string) {
-  const lines = stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .filter((line) => {
-      return (
-        line.includes('Downloaded to ') ||
-        line.includes('commands executed successfully') ||
-        line.includes('Resource location:')
-      );
-    });
-
-  if (lines.length > 0) {
-    console.log(lines.join('\n'));
-  }
-}
-
-function getWranglerFlags(options: Options) {
-  const flags: string[] = [];
-
-  if (options.config) {
-    flags.push('--config', options.config);
-  }
-
-  if (options.env) {
-    flags.push('--env', options.env);
-  }
-
-  for (const envFile of options.envFiles) {
-    flags.push('--env-file', envFile);
-  }
-
-  return flags;
-}
-
-function getLocalFlags(options: Options) {
-  return options.persistTo ? ['--persist-to', options.persistTo] : [];
-}
-
-function findConfigPath(configPath?: string) {
-  if (configPath) {
-    return path.resolve(configPath);
-  }
-
-  for (const candidate of ['wrangler.jsonc', 'wrangler.json']) {
-    const resolved = path.resolve(candidate);
-    if (fs.existsSync(resolved)) {
-      return resolved;
-    }
-  }
-
-  return undefined;
-}
-
-function readWranglerConfig(configPath?: string): WranglerConfig | undefined {
-  const resolved = findConfigPath(configPath);
-
-  if (!resolved || !fs.existsSync(resolved)) {
-    return undefined;
-  }
-
-  const extension = path.extname(resolved);
-
-  if (extension !== '.json' && extension !== '.jsonc') {
-    return undefined;
-  }
-
-  const content = fs.readFileSync(resolved, 'utf8');
-  const json = stripTrailingCommas(stripJsonComments(content));
-  return JSON.parse(json) as WranglerConfig;
-}
-
-function stripJsonComments(content: string) {
-  let result = '';
-  let quote: '"' | "'" | undefined;
-  let escaped = false;
-
-  for (let index = 0; index < content.length; index += 1) {
-    const char = content[index];
-    const next = content[index + 1];
-
-    if (quote) {
-      result += char;
-
-      if (escaped) {
-        escaped = false;
-      } else if (char === '\\') {
-        escaped = true;
-      } else if (char === quote) {
-        quote = undefined;
-      }
-
-      continue;
-    }
-
-    if (char === '"' || char === "'") {
-      quote = char;
-      result += char;
-      continue;
-    }
-
-    if (char === '/' && next === '/') {
-      while (index < content.length && content[index] !== '\n') {
-        index += 1;
-      }
-      result += '\n';
-      continue;
-    }
-
-    if (char === '/' && next === '*') {
-      index += 2;
-      while (
-        index < content.length &&
-        !(content[index] === '*' && content[index + 1] === '/')
-      ) {
-        if (content[index] === '\n') {
-          result += '\n';
-        }
-        index += 1;
-      }
-      index += 1;
-      continue;
-    }
-
-    result += char;
-  }
-
-  return result;
-}
-
-function stripTrailingCommas(content: string) {
-  let result = '';
-  let quote: '"' | "'" | undefined;
-  let escaped = false;
-
-  for (let index = 0; index < content.length; index += 1) {
-    const char = content[index];
-
-    if (quote) {
-      result += char;
-
-      if (escaped) {
-        escaped = false;
-      } else if (char === '\\') {
-        escaped = true;
-      } else if (char === quote) {
-        quote = undefined;
-      }
-
-      continue;
-    }
-
-    if (char === '"' || char === "'") {
-      quote = char;
-      result += char;
-      continue;
-    }
-
-    if (char === ',') {
-      const nextNonWhitespace = findNextNonWhitespace(content, index + 1);
-      if (nextNonWhitespace === '}' || nextNonWhitespace === ']') {
-        continue;
-      }
-    }
-
-    result += char;
-  }
-
-  return result;
-}
-
-function findNextNonWhitespace(content: string, start: number) {
-  for (let index = start; index < content.length; index += 1) {
-    const char = content[index];
-    if (!/\s/.test(char)) {
-      return char;
-    }
-  }
-
-  return undefined;
-}
-
-function getD1Configs(config: WranglerConfig | undefined, env?: string) {
-  if (!config) {
-    return [];
-  }
-
-  const envD1 = env ? config.env?.[env]?.d1_databases : undefined;
-  return envD1 && envD1.length > 0 ? envD1 : (config.d1_databases ?? []);
-}
-
 function resolveTargetDatabase(options: Options): TargetDatabase {
-  const config = readWranglerConfig(options.config);
-  const databases = getD1Configs(config, options.env);
-
-  if (options.database) {
-    const match = databases.find((database) => {
-      return (
-        database.database_name === options.database ||
-        database.binding === options.database ||
-        database.database_id === options.database
+  const database = getD1Database();
+  if (
+    options.database &&
+    !['DB', database.id, database.name].includes(options.database)
+  ) {
+    // Explicit IDs permit an isolated test database without editing project config.
+    if (!/^[0-9a-f-]{36}$/i.test(options.database)) {
+      throw new Error(
+        'Use DB, the configured database name, or a database UUID.'
       );
-    });
-
-    return {
-      binding: match?.binding,
-      id: match?.database_id,
-      name: match?.database_name ?? options.database,
-    };
+    }
+    return { id: options.database, name: options.database };
   }
-
-  if (databases.length === 0) {
-    throw new Error(
-      [
-        'No D1 database found in wrangler.jsonc.',
-        'Pass --database <database_name> when using wrangler.toml or a custom setup.',
-      ].join(' ')
-    );
-  }
-
-  if (databases.length > 1) {
-    const list = databases
-      .map((database) => {
-        return `- ${database.binding ?? '(no binding)'} -> ${
-          database.database_name ?? '(no database_name)'
-        }`;
-      })
-      .join('\n');
-
-    throw new Error(
-      `Multiple D1 databases found. Pass --database or --binding:\n${list}`
-    );
-  }
-
-  const [database] = databases;
-
-  if (!database.database_name) {
-    throw new Error('D1 database config is missing database_name.');
-  }
-
-  return {
-    binding: database.binding,
-    id: database.database_id,
-    name: database.database_name,
-  };
+  return { ...database, binding: 'DB' };
 }
 
 async function confirmSync(database: TargetDatabase, options: Options) {
@@ -473,41 +173,37 @@ async function confirmSync(database: TargetDatabase, options: Options) {
   }
 }
 
-function parseJsonArrayOutput(outputText: string) {
-  const start = outputText.indexOf('[');
-  const end = outputText.lastIndexOf(']');
-
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error('Could not parse Wrangler JSON output.');
-  }
-
-  return JSON.parse(outputText.slice(start, end + 1)) as D1QueryResult[];
-}
-
-function getLocalObjects(databaseName: string, options: Options) {
-  const json = readWrangler([
-    'd1',
-    'execute',
-    databaseName,
-    ...getWranglerFlags(options),
-    '--local',
-    ...getLocalFlags(options),
-    '--json',
-    '--command',
+function getLocalObjects(databaseId: string, options: Options) {
+  return queryD1(
+    databaseId,
     [
       'SELECT type, name, sql FROM sqlite_schema',
       "WHERE type IN ('index', 'table', 'trigger', 'view')",
-      "AND name NOT LIKE 'sqlite_%'",
-      "AND name != '_cf_METADATA'",
-      'ORDER BY',
-      "CASE type WHEN 'view' THEN 1",
-      "WHEN 'trigger' THEN 2",
-      "WHEN 'index' THEN 3",
-      'ELSE 4 END, name',
+      "AND name NOT LIKE 'sqlite_%' AND name != '_cf_METADATA'",
+      'ORDER BY name',
     ].join(' '),
-  ]);
+    'local',
+    options.persistTo ?? LOCAL_STATE_PATH
+  ) as D1Object[];
+}
 
-  return parseJsonArrayOutput(json).flatMap((result) => result.results ?? []);
+function importSql(databaseId: string, sqlPath: string, options: Options) {
+  const file = `${sqlPath}.json`;
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ sql: fs.readFileSync(sqlPath, 'utf8') }),
+    { mode: 0o600 }
+  );
+  runCf([
+    'd1',
+    'raw',
+    databaseId,
+    '--body',
+    `@${file}`,
+    '--local',
+    '--persist-to',
+    options.persistTo ?? LOCAL_STATE_PATH,
+  ]);
 }
 
 function writeResetSql(filePath: string, objects: D1Object[]) {
@@ -718,71 +414,39 @@ async function main() {
   const importPath = path.join(workingDir, 'import-local.sql');
   const resetPath = path.join(workingDir, 'reset-local.sql');
 
-  console.log(`Exporting remote D1 database "${database.name}"...`);
-  runWrangler(
-    [
-      'd1',
-      'export',
-      database.name,
-      ...getWranglerFlags(options),
-      '--remote',
-      '--skip-confirmation',
-      '--output',
-      dumpPath,
-    ],
-    options
-  );
+  try {
+    console.log(`Exporting remote D1 database "${database.name}"...`);
+    const env = loadEnv(options.env ?? 'development', process.cwd(), '');
+    for (const file of options.envFiles)
+      Object.assign(env, parseEnv(fs.readFileSync(file, 'utf8')));
+    Object.assign(env, process.env);
+    await exportD1(database.id, dumpPath, env);
 
-  fs.writeFileSync(
-    importPath,
-    buildLocalImportSql(fs.readFileSync(dumpPath, 'utf8'))
-  );
-
-  console.log(`Resetting local D1 database "${database.name}"...`);
-  const localObjects = getLocalObjects(database.name, options);
-  writeResetSql(resetPath, localObjects);
-  runWrangler(
-    [
-      'd1',
-      'execute',
-      database.name,
-      ...getWranglerFlags(options),
-      '--local',
-      ...getLocalFlags(options),
-      '--yes',
-      '--file',
-      resetPath,
-    ],
-    options
-  );
-
-  console.log('Importing remote dump into local D1...');
-  runWrangler(
-    [
-      'd1',
-      'execute',
-      database.name,
-      ...getWranglerFlags(options),
-      '--local',
-      ...getLocalFlags(options),
-      '--yes',
-      '--file',
+    fs.writeFileSync(
       importPath,
-    ],
-    options
-  );
+      buildLocalImportSql(fs.readFileSync(dumpPath, 'utf8'))
+    );
 
-  if (options.keepDump) {
-    console.log(`Kept SQL dump at ${dumpPath}`);
-  } else {
-    fs.rmSync(workingDir, { force: true, recursive: true });
+    console.log(`Resetting local D1 database "${database.name}"...`);
+    const localObjects = getLocalObjects(database.id, options);
+    writeResetSql(resetPath, localObjects);
+    importSql(database.id, resetPath, options);
+    console.log('Importing remote dump into local D1...');
+    importSql(database.id, importPath, options);
+
+    console.log('Local D1 is now synced from remote.');
+  } finally {
+    if (options.keepDump) {
+      console.log(`Kept SQL dump at ${dumpPath}`);
+    } else {
+      fs.rmSync(workingDir, { force: true, recursive: true });
+    }
   }
-
-  console.log('Local D1 is now synced from remote.');
 }
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(message);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  main().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    process.exit(1);
+  });

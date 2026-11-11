@@ -5,12 +5,12 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * Drizzle Kit config for LOCAL D1 database (used by drizzle-kit studio).
- * Automatically finds the local SQLite file created by wrangler dev.
+ * Automatically finds the local SQLite file created by the Cloudflare Vite plugin.
  */
 function getLocalD1DB() {
   try {
     const basePath = path.resolve(
-      '.wrangler/state/v3/d1/miniflare-D1DatabaseObject'
+      '.cloudflare/state/v3/d1/miniflare-D1DatabaseObject'
     );
     const dbFile = fs
       .readdirSync(basePath, { encoding: 'utf-8' })

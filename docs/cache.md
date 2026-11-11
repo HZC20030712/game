@@ -12,20 +12,16 @@ payments, auth, quotas, or other strongly consistent state.
 1. **Create the KV namespace** (once per environment):
 
    ```bash
-   pnpm wrangler kv namespace create CACHE
+   pnpm exec cf kv namespaces create --title CACHE
    ```
 
    Copy the returned `id`.
 
-2. **Configure the namespace in `wrangler.jsonc`**:
+2. **Configure the namespace in `cloudflare.config.ts`**:
 
-   ```jsonc
-   "kv_namespaces": [
-     {
-       "binding": "CACHE",
-       "id": "<KV_NAMESPACE_ID>"
-     }
-   ]
+   ```ts
+   // Inside worker.env; import bindings from 'cf/config'.
+   CACHE: bindings.kv({ id: '<KV_NAMESPACE_ID>' }),
    ```
 
    The Worker receives the namespace as `env.CACHE`.
@@ -103,5 +99,5 @@ This is currently the only consumer.
   the delete helpers do nothing.
 - If `CACHE` is not bound, KV reads return a miss and writes/deletes are
   skipped, so callers fall back to the underlying `fetcher()`.
-- `wrangler.jsonc` already binds `CACHE` for the template; replace the
+- `cloudflare.config.ts` already binds `CACHE` for the template; replace the
   namespace ID with your own.
