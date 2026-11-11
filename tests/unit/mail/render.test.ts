@@ -1,128 +1,99 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getLocale } from '@/locale/paraglide/runtime';
+import { paraglideMiddleware } from '@/locale/paraglide/server';
+import { getTemplate } from '@/mail/render';
+import type { EmailTemplate } from '@/mail/types';
 
-// Uses the real compiled Paraglide messages (pnpm test compiles them first), so
-// the templates render exactly as they do in production. Only assertions about
-// wording are avoided; the checks below are structural.
-import { getTemplate, renderEmailHtml, toPlainText } from '@/mail/render';
+const actionUrl =
+  'https://example.test/auth/confirm?token=one%2Btwo&callbackURL=%2Fsettings';
+const name = 'A <img src=x onerror=alert(1)> & "B"';
+const message = 'Hello <script>alert("unsafe")</script> & goodbye.';
+const templates = [
+  {
+    template: 'forgotPassword',
+    subject: 'Reset your password',
+    body: 'Please click the link below to reset your password.',
+    context: { name, url: actionUrl },
+    action: true,
+  },
+  {
+    template: 'verifyEmail',
+    subject: 'Verify your email',
+    body: 'Please click the link below to verify your email address.',
+    context: { name, url: actionUrl },
+    action: true,
+  },
+  {
+    template: 'subscribeNewsletter',
+    subject: 'Thanks for subscribing',
+    body: 'Thank you for subscribing to the newsletter.',
+    context: {},
+    action: false,
+  },
+  {
+    template: 'contactMessage',
+    subject: 'Contact Message from Website',
+    body: 'Message:',
+    context: { name, email: 'sender+tag@example.test', message },
+    action: false,
+  },
+] satisfies Array<{
+  template: EmailTemplate;
+  subject: string;
+  body: string;
+  context: Record<string, unknown>;
+  action: boolean;
+}>;
 
-describe('toPlainText', () => {
-  test('strips tags and collapses whitespace', () => {
-    expect(toPlainText('<p>Hello   <b>world</b></p>')).toBe('Hello world');
-  });
+afterEach(() => vi.unstubAllGlobals());
 
-  test('drops style and script bodies entirely', () => {
-    const html =
-      '<style>.a{color:red}</style><script>alert("x")</script><p>Body</p>';
+// Use the installed React Email components, React DOM renderer and generated
+// Paraglide messages. Email intentionally stays English in either app locale.
+for (const locale of ['en', 'zh'] as const) {
+  describe(`real email rendering with app locale ${locale}`, () => {
+    it.each(templates)('renders $template safely', async (fixture) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new Error('Template rendering must not access the network')
+        );
+      vi.stubGlobal('fetch', fetcher);
+      const response = await paraglideMiddleware(
+        new Request(`https://example.test/${locale}/settings`),
+        async ({ locale: requestLocale }) => {
+          expect(requestLocale).toBe(locale);
+          expect(getLocale()).toBe(locale);
+          return Response.json(await getTemplate(fixture));
+        }
+      );
+      expect(response.status).toBe(200);
+      const { html, text, subject } = (await response.json()) as Awaited<
+        ReturnType<typeof getTemplate>
+      >;
 
-    expect(toPlainText(html)).toBe('Body');
-  });
+      expect(subject).toBe(fixture.subject);
+      expect(html).toMatch(/<html\b[^>]*lang="en"/);
+      expect(html).toContain('</html>');
+      expect(html).toContain(fixture.body);
+      expect(text).toContain(fixture.body);
+      expect(text).not.toMatch(/<\/?(?:html|body|table|style)\b/i);
+      expect(text).not.toContain('&amp;');
+      expect(fetcher).not.toHaveBeenCalled();
 
-  test('removes multi-line style blocks', () => {
-    const html = '<style>\n  .a { color: red }\n</style><p>Body</p>';
-
-    expect(toPlainText(html)).toBe('Body');
-  });
-
-  test('decodes named entities', () => {
-    expect(
-      toPlainText('<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;</p>')
-    ).toBe('a & b <c> "d" \'e\'');
-  });
-
-  test('decodes common typographic entities', () => {
-    expect(
-      toPlainText('<p>a&nbsp;b &ndash; c&mdash;d &hellip; &copy;</p>')
-    ).toBe('a b \u2013 c\u2014d \u2026 \u00a9');
-  });
-
-  test('decodes numeric decimal and hex entities', () => {
-    expect(toPlainText('<p>&#65;&#x42;&#x1F600;</p>')).toBe('AB\u{1F600}');
-  });
-
-  test('leaves unknown entities untouched', () => {
-    expect(toPlainText('<p>&unknown;</p>')).toBe('&unknown;');
-  });
-
-  test('returns an empty string for empty input', () => {
-    expect(toPlainText('')).toBe('');
-    expect(toPlainText('<p>   </p>')).toBe('');
-  });
-});
-
-describe('renderEmailHtml', () => {
-  test('renders a React element to an HTML string', async () => {
-    const React = await import('react');
-    const html = await renderEmailHtml(React.createElement('p', null, 'Hello'));
-
-    expect(html).toContain('Hello');
-    expect(html).toContain('<p');
-  });
-
-  test('escapes interpolated text', async () => {
-    const React = await import('react');
-    const html = await renderEmailHtml(
-      React.createElement('p', null, '<script>alert(1)</script>')
-    );
-
-    expect(html).not.toContain('<script>alert(1)</script>');
-    expect(html).toContain('&lt;script&gt;');
-  });
-});
-
-describe('getTemplate', () => {
-  test.each([
-    ['forgotPassword', { url: 'https://example.test/reset', name: 'Ada' }],
-    ['verifyEmail', { url: 'https://example.test/verify', name: 'Ada' }],
-    ['subscribeNewsletter', { email: 'ada@example.test' }],
-    [
-      'contactMessage',
-      {
-        name: 'Ada',
-        email: 'ada@example.test',
-        message: 'Please tell me more about the plans.',
-      },
-    ],
-  ] as const)('renders the %s template as html plus a plain-text alternative', async (template, context) => {
-    const result = await getTemplate({ template, context });
-
-    expect(result.subject.length).toBeGreaterThan(0);
-    expect(result.html).toContain('<html');
-    expect(result.text.length).toBeGreaterThan(0);
-    // The plain-text part must not carry markup or inline styles.
-    expect(result.text).not.toContain('<');
-    expect(result.text).not.toContain('style=');
-  });
-
-  test('includes the supplied verification URL in the rendered output', async () => {
-    const result = await getTemplate({
-      template: 'verifyEmail',
-      context: { url: 'https://example.test/verify?token=abc', name: 'Ada' },
+      if ('name' in fixture.context) {
+        expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+        expect(html).not.toContain('<img src=x');
+        expect(text).toContain(name);
+      }
+      if (fixture.action) {
+        expect(html).toContain(`href="${actionUrl.replaceAll('&', '&amp;')}"`);
+      }
+      if (fixture.template === 'contactMessage') {
+        expect(html).not.toContain('<script>');
+        expect(html).toContain('&lt;script&gt;');
+        expect(text).toContain(message);
+        expect(text).toContain('sender+tag@example.test');
+      }
     });
-
-    expect(result.html).toContain('token=abc');
   });
-
-  test('includes the reset URL in the rendered output', async () => {
-    const result = await getTemplate({
-      template: 'forgotPassword',
-      context: { url: 'https://example.test/reset?token=xyz', name: 'Ada' },
-    });
-
-    expect(result.html).toContain('token=xyz');
-  });
-
-  test('carries contact message fields into the plain-text part', async () => {
-    const result = await getTemplate({
-      template: 'contactMessage',
-      context: {
-        name: 'Grace Hopper',
-        email: 'grace@example.test',
-        message: 'The compiler demo is impressive.',
-      },
-    });
-
-    expect(result.text).toContain('Grace Hopper');
-    expect(result.text).toContain('grace@example.test');
-    expect(result.text).toContain('The compiler demo is impressive.');
-  });
-});
+}

@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
+  findPlanByPriceId: vi.fn(),
   getPaymentProvider: vi.fn(),
   createCheckout: vi.fn(),
   createCustomerPortal: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/db', () => ({ getDb: mocks.getDb }));
 vi.mock('@/payment', () => ({
   getPaymentProvider: mocks.getPaymentProvider,
   createCheckout: mocks.createCheckout,
+  getPaymentProviderName: () => 'stripe',
   createCustomerPortal: mocks.createCustomerPortal,
 }));
 vi.mock('@/lib/locale', () => ({ getLocale: () => 'en' }));
@@ -32,7 +34,7 @@ vi.mock('@/lib/urls', () => ({
   getCanonicalUrl: (path: string) => `https://example.test${path}`,
 }));
 vi.mock('@/lib/price-plan', () => ({
-  findPlanByPriceId: vi.fn(),
+  findPlanByPriceId: mocks.findPlanByPriceId,
   getAllPricePlans: vi.fn(),
 }));
 
@@ -97,6 +99,10 @@ describe('payment security boundaries', () => {
         ('user_a', 'User A', 'a@example.test', 'cus_a'),
         ('user_b', 'User B', 'b@example.test', 'cus_b');
     `);
+    mocks.findPlanByPriceId.mockReturnValue({
+      id: 'pro',
+      prices: [{ priceId: 'price_monthly' }],
+    });
     mocks.getDb.mockReturnValue(db);
     mocks.getPaymentProvider.mockReturnValue({});
     mocks.createCheckout.mockResolvedValue({
@@ -109,6 +115,28 @@ describe('payment security boundaries', () => {
   });
 
   afterAll(() => client.close());
+
+  test.each([
+    'plan',
+    'price',
+  ])('rejects a disabled %s before creating checkout state', async (disabled) => {
+    mocks.findPlanByPriceId.mockReturnValue({
+      id: 'pro',
+      disabled: disabled === 'plan',
+      prices: [{ priceId: 'price_monthly', disabled: disabled === 'price' }],
+    });
+    await expect(
+      checkout({
+        context: { userId: 'user_a' },
+        data: {
+          planId: 'pro',
+          priceId: 'price_monthly',
+        },
+      })
+    ).rejects.toThrow('Price is not available for purchase');
+    expect(mocks.createCheckout).not.toHaveBeenCalled();
+    expect(mocks.getPaymentProvider).not.toHaveBeenCalled();
+  });
 
   test.each([
     [

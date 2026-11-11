@@ -38,7 +38,7 @@ src/auth/
 - **session**:
   - `cookieCache`: enabled, `maxAge` 1 hour.
   - `expiresIn`: 7 days; `updateAge`: 1 day.
-  - `freshAge: 0` — freshness check disabled so users can delete their account without re-authenticating.
+  - `freshAge: 0` — session-age (freshness) checks are disabled.
 - **emailAndPassword**:
   - Enabled when `websiteConfig.auth.enableCredentialLogin` is true.
   - `requireEmailVerification: true`.
@@ -48,14 +48,14 @@ src/auth/
   - `sendVerificationEmail`: calls `sendEmail({ template: 'verifyEmail', ... })`.
   - `sendOnSignIn: true` — an unverified user who signs in receives a new verification email.
   - `autoSignInAfterVerification: true`.
+  - `afterEmailVerification`: attempts newsletter auto-subscription for the verified email when both newsletter switches are enabled; failure is logged without interrupting verification.
 - **socialProviders**: Google when `websiteConfig.auth.enableGoogleLogin` and `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
   - `clientId` is an array: `[GOOGLE_CLIENT_ID, GOOGLE_EXTENSION_CLIENT_ID]` (empty values removed). Better Auth uses the first ID for the website authorization URL and accepts every ID as an ID-token audience, so keep the website client first.
   - Custom `verifyIdToken` / `getUserInfo` handlers from `google-token-handlers.ts`: JWT ID tokens use Google ID-token verification; opaque extension access tokens are checked against Google tokeninfo (audience must equal `GOOGLE_EXTENSION_CLIENT_ID`) and the profile is loaded from Google userinfo.
 - **account**: Account linking enabled when Google login is enabled; trusted provider `google`.
 - **user**:
   - `additionalFields.customerId` (`string`, optional, `input: false`). Payment providers own this mapping; sign-up and `updateUser` cannot set it.
-  - `deleteUser.enabled`: `websiteConfig.auth.enableDeleteAccount` (default `false`).
-- **databaseHooks**: `user.create.after` auto-subscribes the new user's email to the newsletter when `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp` are both true. Failures are logged, not thrown.
+- **databaseHooks**: `user.create.after` attempts newsletter auto-subscription only when the new user's email is already verified (for example, Google signup). Email/password signups wait for `afterEmailVerification`. Both paths share `subscribeVerifiedUser`, respect `websiteConfig.newsletter.enable` and `autoSubscribeAfterSignUp`, and log failures without throwing. Login and ordinary profile updates do not trigger auto-subscription.
 - **plugins** (order matters):
   1. `bearer()` — `Authorization: Bearer <token>` auth for the browser extension; the token is returned in the `set-auth-token` header.
   2. `admin()` — user management, ban/unban, roles; `bannedUserMessage` and optional `defaultBanExpiresIn`.
@@ -89,9 +89,26 @@ Use in route definitions via `server: { middleware: [...] }`. When `websiteConfi
 
 | Export | File | Behavior | Used by |
 |--------|------|----------|---------|
-| `authRouteMiddleware` | `auth-middleware.ts` | No session → `Routes.Login`. Unverified email → `Routes.Login?error=email_not_verified`. | `dashboard.tsx`, `settings.tsx` |
-| `adminRouteMiddleware` | `admin-middleware.ts` | No session → `Routes.Login`. Role not `admin` → `Routes.Dashboard`. | `admin.tsx` |
-| `guestRouteMiddleware` | `guest-middleware.ts` | Signed-in user → `DEFAULT_LOGIN_REDIRECT`. | `auth/login.tsx`, `auth/register.tsx` |
+| `authRouteMiddleware` | `auth-middleware.ts` | No session → `Routes.Login` with a validated `callbackUrl`. Unverified email → the same destination with `error=email_not_verified`. | `dashboard.tsx`, `settings.tsx` |
+| `adminRouteMiddleware` | `admin-middleware.ts` | No session → `Routes.Login` with a validated `callbackUrl`. Role not `admin` → `Routes.Dashboard`. | `admin.tsx` |
+| `guestRouteMiddleware` | `guest-middleware.ts` | Verified signed-in user → validated `callbackUrl`, falling back to the localized `DEFAULT_LOGIN_REDIRECT`. Unverified users can stay on the auth pages. | `auth/login.tsx`, `auth/register.tsx` |
+
+### Login return destinations
+
+Protected routes carry their local destination into the login page as
+`callbackUrl`. The client sidebar guard follows the same return flow while
+retaining the private query cache isolation. Login and registration use Router
+search state during both SSR and hydration, and their links preserve the return
+destination.
+
+`src/lib/auth-return-url.ts` accepts local paths with their query, hash and locale.
+It rejects external URLs, protocol-relative paths, backslashes, control
+characters, encoded bypasses and auth-page loops. Missing or invalid destinations
+fall back to the localized dashboard. Email login, registration, social login and
+verification resend revalidate the destination before passing a same-origin
+absolute `callbackURL` to Better Auth. Signed-in users visiting login or
+registration follow the same validation; unverified users are not redirected
+back to protected pages.
 
 ### Server function middleware (JSON responses)
 
@@ -110,7 +127,7 @@ File routes with server handlers (e.g. `routes/api/storage/file.ts`) call `auth.
 
 ## Configuration and environment
 
-- **websiteConfig.auth** (`src/config/website.ts`): `enable`, `enableGoogleLogin`, `enableCredentialLogin`, `enableDeleteAccount`.
+- **websiteConfig.auth** (`src/config/website.ts`): `enable`, `enableGoogleLogin`, `enableCredentialLogin`.
 - **D1**: Configure `d1_databases` in `wrangler.jsonc` with binding name **`DB`**; `getDb()` uses `env.DB`.
 - **Mail**: Verification and password reset depend on the Mail module (see [Mail](./mail.md)).
 - **Google OAuth**: Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in server env. Full list: [Env](./env.md).

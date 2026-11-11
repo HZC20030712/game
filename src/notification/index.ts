@@ -1,3 +1,4 @@
+import { logOperationalEvent } from '@/lib/observability';
 import { websiteConfig } from '@/config/website';
 import { DiscordProvider } from './provider/discord';
 import { FeishuProvider } from './provider/feishu';
@@ -42,6 +43,11 @@ export async function sendPaymentNotification(
   params: SendPaymentNotificationParams
 ): Promise<void> {
   if (!websiteConfig.notification?.enable) return;
-  const provider = getNotificationProvider();
-  await provider.sendPaymentNotification(params);
+  try {
+    const provider = getNotificationProvider();
+    await provider.sendPaymentNotification(params);
+  } catch (error) {
+    // Notification configuration or delivery must not fail a paid checkout.
+    logOperationalEvent.error('Failed to send payment notification:', error);
+  }
 }

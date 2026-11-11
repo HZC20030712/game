@@ -59,7 +59,6 @@ export interface AuthConfig {
   enable: boolean;                 // Whether to enable the auth (hide auth pages and features)
   enableGoogleLogin?: boolean;     // Whether to enable google login
   enableCredentialLogin?: boolean; // Whether to enable email/password login
-  enableDeleteAccount?: boolean;   // Whether to enable account deletion
 }
 
 /** Blog configuration */
@@ -80,7 +79,7 @@ export interface MailConfig {
 export interface NewsletterConfig {
   enable: boolean;                        // Whether to enable the newsletter
   provider?: 'resend' | 'beehiiv' | 'mailcheap'; // The newsletter provider
-  autoSubscribeAfterSignUp?: boolean;     // Whether to automatically subscribe users after sign up
+  autoSubscribeAfterSignUp?: boolean;     // Auto-subscribe after the user's email is verified
 }
 
 /** Notification configuration */

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   verifyWebhook: vi.fn(),
+  select: vi.fn(),
+  limit: vi.fn(),
+  query: vi.fn(),
   insert: vi.fn(),
   values: vi.fn(),
   update: vi.fn(),
@@ -11,7 +14,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@waffo/pancake-ts', () => ({
-  WaffoPancake: class {},
+  WaffoPancake: class {
+    graphql = { query: mocks.query };
+  },
   verifyWebhook: mocks.verifyWebhook,
   // Runtime enum shape matching the SDK; tests use the string values below.
   WebhookEventType: {
@@ -45,6 +50,7 @@ vi.mock('@waffo/pancake-ts', () => ({
 
 vi.mock('@/db', () => ({
   getDb: () => ({
+    select: mocks.select,
     insert: mocks.insert,
     update: mocks.update,
   }),
@@ -251,9 +257,30 @@ describe('Waffo webhook HTTP route', () => {
         currentPeriodEnd: '2026-11-08',
       },
     });
-    mocks.returning
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'payment_123' }]);
+    mocks.select.mockReturnValue({
+      from: () => ({ where: () => ({ limit: mocks.limit }) }),
+    });
+    mocks.limit.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'payment_123',
+        status: 'active',
+        paid: true,
+        updatedAt: new Date(1),
+      },
+    ]);
+    mocks.query.mockResolvedValue({
+      data: {
+        subscriptionOrder: {
+          id: 'ORD_subscription',
+          status: 'active',
+          billingPeriod: 'monthly',
+          currentPeriodStart: '2026-10-08',
+          currentPeriodEnd: '2026-11-08',
+          subscriptionProduct: { id: 'PROD_monthly' },
+          payments: [],
+        },
+      },
+    });
     const provider = new WaffoProvider();
     const request = () =>
       waffoRequest('{"eventType":"subscription.renewed"}', 'signed');
@@ -269,6 +296,6 @@ describe('Waffo webhook HTTP route', () => {
 
     expect(failedResponse.status).toBe(500);
     expect(retryResponse.status).toBe(200);
-    expect(mocks.returning).toHaveBeenCalledTimes(2);
+    expect(mocks.returning).toHaveBeenCalledTimes(1);
   });
 });

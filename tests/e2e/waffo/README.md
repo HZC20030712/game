@@ -178,7 +178,11 @@ pnpm e2e:waffo
 
 The suite covers monthly and yearly subscriptions (trial if the sandbox
 product enables one), Lifetime checkout, webhook-backed Billing state, and
-the accompanying payment event. To run one scenario:
+the accompanying payment event. It also applies one-use 100% and 50% promotion
+codes to Lifetime and to the first monthly subscription period; the suite
+creates those coupons through the SDK and deactivates them afterwards. The
+store webhook must subscribe to `subscription.plan_changed` for the plan-change
+scenario. To run one scenario:
 
 Waffo sandbox payment processing and webhook delivery can take several
 minutes. The suite keeps each test user until the hosted success page and
@@ -197,6 +201,65 @@ WAFFO_E2E_PORT=3028 \
   PLAYWRIGHT_BASE_URL=http://localhost:3028 \
   pnpm e2e:waffo
 ```
+
+## Refund and plan-change verification
+
+The lifecycle cases exercise actual Test Mode operations and webhook-backed
+local entitlements:
+
+- Full merchant refund: complete a Lifetime payment, verify the remote order is
+  in test mode, submit a full refund, wait for `refundStatus=refunded` and
+  `isFullyRefunded=true`, then verify the local row has `paid=false` and no paid
+  entitlement remains. The original `completed` order status is preserved.
+  A ticket in `processing` is not a passing result.
+- Immediate plan changes: create a dedicated subscription with `withTrial=false`,
+  confirm monthly-to-yearly and yearly-to-monthly changes on the hosted page,
+  and verify the old/new order relationship, product, period and local access.
+  Waffo rejects changing a trial subscription. Only this fixture suppresses the
+  trial; the configured products and application defaults are unchanged.
+
+The plan-change case uses the merchant-initiated flow, which does not require
+changing product groups or enabling customer self-service. Both directions
+request `changeTiming=immediate`; the downgrade also specifies a USD 1.00
+sandbox change amount because Waffo rejects immediate downgrades without
+explicit merchant pricing or a trial. The configured monthly product must cost
+at least USD 1.00. The normal downgrade defaults to the next period. The
+short-running test does not advance the provider's billing clock or prove
+execution of a scheduled change at the next billing period.
+
+The installed SDK (0.21) lacks merchant refund and plan-change convenience
+methods. The test uses the documented signed REST refund endpoint and forwards
+plan-change fields through the SDK's existing `checkout.createSession` method.
+No dependency upgrade is required for these tests. The temporary HTTPS webhook
+must remain available until the provider operation and local assertions finish.
+The refund case allows 35 minutes for provider execution (40 minutes for the
+whole test): an observed Test Mode refund completed about 23 minutes after
+submission. Keep the tunnel running throughout. A timeout remains a failure;
+late provider completion after fixture cleanup does not prove local revocation.
+The long status poll retries an SDK `UND_ERR_CONNECT_TIMEOUT` only on the
+read-only query and records a test annotation. API/schema failures still fail
+immediately, refund submission is never repeated, and retries do not extend
+the deadline.
+
+The hosted checkout helper waits for the payment-WebSocket readiness signal
+on `checkout-sandbox.waffo.com`. An enabled form alone is insufficient there:
+submitting before the connection opens throws `InvalidStateError`. Waffo also
+serves `cashier-sandbox.waffo.com`, which does not emit that signal; its form
+uses the ordinary field and submit readiness checks.
+
+Verification status as of 2026-11-05: all seven cases passed in one complete
+live run (13.7 minutes). This includes full refund execution, the real callback
+and local entitlement revocation, plus monthly-to-yearly-to-monthly replacement
+with order linkage, billing periods and exactly one paid entitlement. The
+refund case took 10.2 minutes. See [the coverage report](../../../docs/others/test-coverage-review-2026-11-05.md).
+
+```bash
+pnpm e2e:waffo -- --grep 'merchant refund|immediate plan'
+```
+
+References: [merchant refund](https://docs.waffo.ai/api-reference/endpoints/refunds/create-refund-ticket.md),
+[plan-change checkout](https://docs.waffo.ai/api-reference/endpoints/orders/create-checkout-session.md),
+and [subscription lifecycle](https://docs.waffo.ai/features/subscriptions.md).
 
 ## Troubleshooting
 

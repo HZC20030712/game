@@ -1,8 +1,9 @@
 import { auth } from '@/auth/auth';
 import { redirect } from '@tanstack/react-router';
 import { createMiddleware } from '@tanstack/react-start';
-import { getRequestHeaders } from '@tanstack/react-start/server';
+import { getRequestHeaders, getRequestUrl } from '@tanstack/react-start/server';
 import { Routes } from '@/lib/routes';
+import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
 import { websiteConfig } from '@/config/website';
 
 /**
@@ -19,14 +20,18 @@ export const authRouteMiddleware = createMiddleware().server(
     const headers = getRequestHeaders();
     const session = await auth.api.getSession({ headers });
 
+    const requestUrl = getRequestUrl();
+    const callbackUrl = getSafeAuthReturnUrl(
+      `${requestUrl.pathname}${requestUrl.search}`
+    );
     if (!session?.user) {
-      throw redirect({ to: Routes.Login });
+      throw redirect({ to: Routes.Login, search: { callbackUrl } });
     }
 
     if (!session.user.emailVerified) {
       throw redirect({
         to: Routes.Login,
-        search: { error: 'email_not_verified' },
+        search: { callbackUrl, error: 'email_not_verified' },
       });
     }
 

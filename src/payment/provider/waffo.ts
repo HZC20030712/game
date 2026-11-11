@@ -7,12 +7,16 @@ import {
   type WebhookEventData,
   WebhookEventType,
 } from '@waffo/pancake-ts';
-import { eq, or } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb } from '@/db';
 import { payment } from '@/db/app.schema';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
 import { sendPaymentNotification } from '@/notification';
-import { InvalidWebhookSignatureError } from '@/payment/errors';
+import {
+  InvalidWebhookSignatureError,
+  isUniqueConstraintError,
+} from '@/payment/errors';
 import type {
   CheckoutResult,
   CreateCheckoutParams,
@@ -24,8 +28,9 @@ import type {
 } from '../types';
 import { PaymentScenes, PaymentTypes, PlanIntervals } from '../types';
 import { logOperationalEvent } from '@/lib/observability';
+import { WAFFO_SUBSCRIPTION_QUERY } from '@/payment/waffo-query';
 
-export const WAFFO_CUSTOMER_PORTAL_URL =
+const WAFFO_CUSTOMER_PORTAL_URL =
   'https://pancake.waffo.ai/consumer/portal/login';
 
 type WaffoEvent = WebhookEvent<WebhookEventData>;
@@ -36,13 +41,32 @@ const WAFFO_LANGUAGES: Record<string, CashierLanguage> = {
   zh: 'zh-Hans',
 };
 
-type SubscriptionUpdate = {
-  status?: PaymentStatus;
-  cancelAtPeriodEnd?: boolean;
-  paid?: boolean;
-  /** Re-read priceId/interval from the event (plan upgrade or downgrade). */
-  syncPlan?: boolean;
-};
+// The installed SDK documents this GraphQL shape separately from REST types.
+const subscriptionSnapshotSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum([
+    'active',
+    'trialing',
+    'canceling',
+    'past_due',
+    'canceled',
+    'expired',
+    'closed',
+  ]),
+  changeOriginOrderId: z.string().min(1).nullish(),
+  supersededByOrderId: z.string().min(1).nullish(),
+  merchantProvidedBuyerIdentity: z.string().min(1).nullish(),
+  orderMerchantExternalId: z.string().min(1).nullish(),
+  billingPeriod: z.enum(['monthly', 'yearly']),
+  currentPeriodStart: z.string().nullable(),
+  currentPeriodEnd: z.string().nullable(),
+  subscriptionProduct: z.object({ id: z.string().min(1) }),
+  payments: z.array(
+    z.object({
+      refundStatus: z.enum(['none', 'pending', 'failed', 'refunded']),
+    })
+  ),
+});
 
 /**
  * Waffo Pancake payment provider for fixed-price template plans.
@@ -131,6 +155,8 @@ export class WaffoProvider implements PaymentProvider {
         ...(language ? { language } : {}),
         ...(withTrial !== undefined ? { withTrial } : {}),
         ...(darkMode !== undefined ? { darkMode } : {}),
+        // Waffo defaults to no code entry field for API-key sessions.
+        ...(price.allowPromotionCode ? { allowPromotionCodes: true } : {}),
       });
 
       return {
@@ -190,32 +216,16 @@ export class WaffoProvider implements PaymentProvider {
           break;
         case WebhookEventType.SubscriptionRenewed:
         case WebhookEventType.SubscriptionRecovered:
-          await this.updateSubscription(event, { status: 'active' });
+        case WebhookEventType.SubscriptionCanceling:
+        case WebhookEventType.SubscriptionUncanceled:
+        case WebhookEventType.SubscriptionPastDue:
+          await this.updateSubscription(event);
           break;
         case WebhookEventType.SubscriptionPlanChanged:
-          await this.updateSubscription(event, { syncPlan: true });
-          break;
-        case WebhookEventType.SubscriptionCanceling:
-          await this.updateSubscription(event, {
-            status: 'active',
-            cancelAtPeriodEnd: true,
-          });
-          break;
-        case WebhookEventType.SubscriptionUncanceled:
-          await this.updateSubscription(event, {
-            status: 'active',
-            cancelAtPeriodEnd: false,
-          });
-          break;
-        case WebhookEventType.SubscriptionPastDue:
-          await this.updateSubscription(event, { status: 'past_due' });
+          await this.changeSubscription(event);
           break;
         case WebhookEventType.SubscriptionCanceled:
-          await this.updateSubscription(event, {
-            status: 'canceled',
-            cancelAtPeriodEnd: false,
-            paid: false,
-          });
+          await this.cancelSubscription(event);
           break;
         case WebhookEventType.RefundSucceeded:
           await this.revokeRefundedPayment(event);
@@ -272,18 +282,8 @@ export class WaffoProvider implements PaymentProvider {
     return data.orderMetadata?.userId ?? data.merchantProvidedBuyerIdentity;
   }
 
-  /**
-   * Waffo webhook payloads carry no productId, so the plan price is resolved
-   * from the checkout metadata. Plan-change events must prefer product
-   * metadata because order metadata can still describe the original checkout.
-   */
-  private getPriceId(
-    data: WebhookEventData,
-    preferProductMetadata = false
-  ): string | undefined {
-    return preferProductMetadata
-      ? (data.productMetadata?.priceId ?? data.orderMetadata?.priceId)
-      : (data.orderMetadata?.priceId ?? data.productMetadata?.priceId);
+  private getPriceId(data: WebhookEventData): string | undefined {
+    return data.orderMetadata?.priceId ?? data.productMetadata?.priceId;
   }
 
   private getPaymentSessionId(data: WebhookEventData): string | null {
@@ -336,7 +336,7 @@ export class WaffoProvider implements PaymentProvider {
         amount: Number(data.amount),
       });
     } catch (error) {
-      if (this.isUniqueViolation(error)) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           'Waffo one-time payment already exists, skipping'
         );
@@ -349,22 +349,19 @@ export class WaffoProvider implements PaymentProvider {
   private async createSubscriptionPayment(event: WaffoEvent): Promise<void> {
     const { data } = event;
     const userId = this.getUserId(data);
-    const priceId = this.getPriceId(data);
-    if (!userId || !priceId) {
-      logOperationalEvent.warn(
-        'Waffo subscription event is missing userId or priceId'
-      );
-      return;
+    if (!userId) {
+      throw new Error('Waffo subscription event is missing userId');
     }
-    const periodStart = this.parseDate(data.currentPeriodStart);
-    const periodEnd = this.parseDate(data.currentPeriodEnd);
+    // An activation can arrive after cancellation or a plan change. Its
+    // historical payload must not supply the initial entitlement snapshot.
+    const { revoked, ...current } = await this.getSubscription(data.orderId);
     const now = new Date();
     try {
       await getDb()
         .insert(payment)
         .values({
           id: data.orderId,
-          priceId,
+          ...current,
           userId,
           customerId: data.merchantProvidedBuyerIdentity ?? userId,
           subscriptionId: data.orderId,
@@ -372,19 +369,14 @@ export class WaffoProvider implements PaymentProvider {
           invoiceId: data.paymentId ?? event.eventId,
           type: PaymentTypes.SUBSCRIPTION,
           scene: PaymentScenes.SUBSCRIPTION,
-          interval: this.mapBillingPeriod(data.billingPeriod),
-          status: this.mapSubscriptionStatus(data.orderStatus),
-          paid: true,
-          periodStart,
-          periodEnd,
-          cancelAtPeriodEnd: data.orderStatus === 'canceling',
+          paid: !revoked,
           trialStart: null,
           trialEnd: null,
           createdAt: now,
           updatedAt: now,
         });
     } catch (error) {
-      if (this.isUniqueViolation(error)) {
+      if (isUniqueConstraintError(error)) {
         logOperationalEvent.log(
           'Waffo subscription payment already exists, skipping'
         );
@@ -394,54 +386,194 @@ export class WaffoProvider implements PaymentProvider {
     }
   }
 
-  private async updateSubscription(
-    event: WaffoEvent,
-    options: SubscriptionUpdate = {}
-  ): Promise<void> {
-    const { data } = event;
-    const values: Partial<typeof payment.$inferInsert> = {
-      paid: options.paid ?? true,
-      updatedAt: new Date(),
-    };
-    if (data.orderStatus || options.status) {
-      values.status = this.mapSubscriptionStatus(
-        data.orderStatus,
-        options.status
+  private async getSubscriptionSnapshot(orderId: string) {
+    const response = await this.client.graphql.query<{
+      subscriptionOrder: unknown;
+    }>({
+      query: WAFFO_SUBSCRIPTION_QUERY,
+      variables: { id: orderId },
+    });
+    if (response.errors?.length) {
+      throw new Error(`Waffo subscription query failed: ${orderId}`);
+    }
+    const current = subscriptionSnapshotSchema.parse(
+      response.data?.subscriptionOrder
+    );
+    if (current.id !== orderId) {
+      throw new Error(
+        `Waffo subscription query returned another order: ${orderId}`
       );
     }
-    const cancelAtPeriodEnd =
-      options.cancelAtPeriodEnd ??
-      (data.orderStatus ? data.orderStatus === 'canceling' : undefined);
-    if (cancelAtPeriodEnd !== undefined) {
-      values.cancelAtPeriodEnd = cancelAtPeriodEnd;
+    return current;
+  }
+
+  private async getSubscription(orderId: string) {
+    return this.mapSubscriptionSnapshot(
+      await this.getSubscriptionSnapshot(orderId)
+    );
+  }
+
+  private mapSubscriptionSnapshot(
+    current: z.infer<typeof subscriptionSnapshotSchema>
+  ) {
+    const orderId = current.id;
+    const status = this.mapSubscriptionStatus(current.status);
+    const periodStart = this.parseDate(current.currentPeriodStart);
+    const periodEnd = this.parseDate(current.currentPeriodEnd);
+    if (
+      (current.currentPeriodStart !== null && periodStart === null) ||
+      (current.currentPeriodEnd !== null && periodEnd === null) ||
+      (status !== 'canceled' && (!periodStart || !periodEnd)) ||
+      (periodStart && periodEnd && periodEnd <= periodStart)
+    ) {
+      throw new Error(`Waffo subscription has invalid periods: ${orderId}`);
     }
-    const periodStart = this.parseDate(data.currentPeriodStart);
-    const periodEnd = this.parseDate(data.currentPeriodEnd);
-    if (periodStart) values.periodStart = periodStart;
-    if (periodEnd) values.periodEnd = periodEnd;
-    if (data.billingPeriod) {
-      values.interval = this.mapBillingPeriod(data.billingPeriod);
+    return {
+      priceId: current.subscriptionProduct.id,
+      interval: this.mapBillingPeriod(current.billingPeriod),
+      status,
+      periodStart,
+      periodEnd,
+      cancelAtPeriodEnd: current.status === 'canceling',
+      revoked:
+        status === 'canceled' ||
+        current.payments.some((item) => item.refundStatus === 'refunded'),
+    };
+  }
+
+  private async changeSubscription(event: WaffoEvent): Promise<void> {
+    const db = getDb();
+    const orderId = event.data.orderId;
+    const [existing] = await db
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, orderId))
+      .limit(1);
+    if (existing) {
+      await this.updateSubscription(event);
+      return;
     }
-    if (options.syncPlan) {
-      const priceId = this.getPriceId(data, true);
-      if (priceId) values.priceId = priceId;
+
+    // Waffo replaces the order and emits only plan_changed, without an
+    // activation/cancellation pair. Verify both ends before moving access.
+    const next = await this.getSubscriptionSnapshot(orderId);
+    if (!next.changeOriginOrderId) {
+      throw new Error(`Waffo plan change is missing its origin: ${orderId}`);
     }
+    const origin = await this.getSubscriptionSnapshot(next.changeOriginOrderId);
+    const [previous] = await db
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, origin.id))
+      .limit(1);
+    if (
+      !previous ||
+      origin.supersededByOrderId !== next.id ||
+      this.mapSubscriptionStatus(origin.status) !== 'canceled' ||
+      next.merchantProvidedBuyerIdentity !== previous.userId ||
+      origin.merchantProvidedBuyerIdentity !== previous.userId
+    ) {
+      throw new Error(`Waffo plan change has an invalid origin: ${orderId}`);
+    }
+    const { revoked, ...current } = this.mapSubscriptionSnapshot(next);
+    const now = new Date();
+    // D1 batch is transactional: never retire the old entitlement if creating
+    // its replacement fails. A replay must not overwrite a refunded new row.
+    await db.batch([
+      db
+        .insert(payment)
+        .values({
+          id: next.id,
+          ...current,
+          userId: previous.userId,
+          customerId: next.merchantProvidedBuyerIdentity,
+          subscriptionId: next.id,
+          sessionId:
+            next.orderMerchantExternalId ??
+            this.getPaymentSessionId(event.data),
+          invoiceId: event.data.paymentId ?? event.eventId,
+          type: PaymentTypes.SUBSCRIPTION,
+          scene: PaymentScenes.SUBSCRIPTION,
+          paid: !revoked,
+          trialStart: null,
+          trialEnd: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing({ target: payment.id }),
+      db
+        .update(payment)
+        .set({
+          status: 'canceled',
+          paid: false,
+          cancelAtPeriodEnd: false,
+          updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
+        })
+        .where(eq(payment.id, previous.id)),
+    ]);
+    // Re-read after the batch so a concurrent refund or cancellation is
+    // reconciled through the same revision checks as other lifecycle events.
+    await this.updateSubscription(event);
+  }
+
+  private async updateSubscription(event: WaffoEvent): Promise<void> {
+    const db = getDb();
+    const orderId = event.data.orderId;
+    // Read the local revision BEFORE the remote snapshot. If another event
+    // writes first, fail so Waffo redelivers and both reads happen again.
+    const [record] = await db
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, orderId))
+      .limit(1);
+    if (!record) {
+      throw new Error(
+        `No payment record found for ${event.eventType}: ${orderId}`
+      );
+    }
+    if (record.status === 'canceled') return;
+    const { revoked, ...current } = await this.getSubscription(orderId);
+    const result = await db
+      .update(payment)
+      .set({
+        ...current,
+        // A refund revokes this order until manually resolved. Ordinary
+        // lifecycle events must never turn paid=false back into paid=true.
+        paid: record.paid && !revoked,
+        updatedAt: new Date(
+          Math.max(Date.now(), record.updatedAt.getTime() + 1)
+        ),
+      })
+      .where(
+        and(eq(payment.id, record.id), eq(payment.updatedAt, record.updatedAt))
+      )
+      .returning({ id: payment.id });
+    if (result.length === 0) {
+      throw new Error(`Concurrent Waffo subscription update: ${orderId}`);
+    }
+  }
+
+  private async cancelSubscription(event: WaffoEvent): Promise<void> {
+    // Waffo canceled/expired/closed orders cannot reactivate under the same ID.
     const result = await getDb()
       .update(payment)
-      .set(values)
-      .where(eq(payment.subscriptionId, data.orderId))
+      .set({
+        status: 'canceled',
+        paid: false,
+        cancelAtPeriodEnd: false,
+        updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
+      })
+      .where(eq(payment.subscriptionId, event.data.orderId))
       .returning({ id: payment.id });
-
     if (result.length === 0) {
       throw new Error(
-        `No payment record found for ${event.eventType}: ${data.orderId}`
+        `No payment record found for cancellation: ${event.data.orderId}`
       );
     }
   }
 
   /**
-   * Any successful refund (partial or full) revokes access, matching the
-   * behavior of the Stripe and Creem providers. Waffo's webhook payload has
+   * Any successful refund (partial or full) revokes access. Waffo's payload has
    * no reliable partial-vs-full marker (SDK exposes only refundStatus /
    * refundReason / refundCreatedAt, and the `amount` field's meaning inside
    * a refund event is not documented). If a partial refund should still
@@ -461,10 +593,17 @@ export class WaffoProvider implements PaymentProvider {
       );
       return;
     }
-    await getDb()
+    const result = await getDb()
       .update(payment)
-      .set({ paid: false, updatedAt: new Date() })
-      .where(or(...filters));
+      .set({
+        paid: false,
+        updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
+      })
+      .where(or(...filters))
+      .returning({ id: payment.id });
+    if (result.length === 0) {
+      throw new Error('No payment record found for Waffo refund');
+    }
   }
 
   /** Application locale → Waffo hosted checkout language. */
@@ -475,7 +614,7 @@ export class WaffoProvider implements PaymentProvider {
     return WAFFO_LANGUAGES[locale] ?? WAFFO_LANGUAGES[locale.split('-')[0]];
   }
 
-  private parseDate(value?: string): Date | null {
+  private parseDate(value: string | null): Date | null {
     if (!value) return null;
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -485,10 +624,7 @@ export class WaffoProvider implements PaymentProvider {
     return value === 'yearly' ? PlanIntervals.YEAR : PlanIntervals.MONTH;
   }
 
-  private mapSubscriptionStatus(
-    status: string | undefined,
-    fallback: PaymentStatus = 'active'
-  ): PaymentStatus {
+  private mapSubscriptionStatus(status: string): PaymentStatus {
     switch (status) {
       case 'past_due':
         return 'past_due';
@@ -502,15 +638,10 @@ export class WaffoProvider implements PaymentProvider {
         return 'canceled';
       case 'active':
         return 'active';
+      case 'trialing':
+        return 'trialing';
       default:
-        return fallback;
+        throw new Error(`Unknown Waffo subscription status: ${status}`);
     }
-  }
-
-  /** D1 reports duplicate rows as `UNIQUE constraint failed: ...`. */
-  private isUniqueViolation(error: unknown): boolean {
-    return (
-      error instanceof Error && error.message.toLowerCase().includes('unique')
-    );
   }
 }

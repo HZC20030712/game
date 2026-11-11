@@ -1,3 +1,4 @@
+import { recordAuthEmail } from './e2e-inbox';
 import { websiteConfig } from '@/config/website';
 import type {
   MailProvider,
@@ -47,6 +48,13 @@ export async function sendEmail(
 ): Promise<SendEmailResult> {
   // Local E2E must never contact an external mail provider.
   if (import.meta.env.DEV && import.meta.env.MODE === 'e2e') {
+    if (
+      'template' in params &&
+      params.template === 'forgotPassword' &&
+      typeof params.context.url === 'string'
+    ) {
+      recordAuthEmail(params.template, params.to, params.context.url);
+    }
     return {
       success: /^e2e-.*@example\.test$/.test(params.to),
       error: 'Local test mail only',

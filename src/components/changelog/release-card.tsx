@@ -4,15 +4,13 @@ import { Separator } from '@/components/ui/separator';
 import { Markdown } from '@/components/markdown/markdown';
 import { formatDate } from '@/lib/formatter';
 import type { ChangelogRelease } from '@/lib/changelog';
-import type { MarkdownResult } from '@/lib/markdown';
 import { IconCalendar, IconTag } from '@tabler/icons-react';
 
 interface ReleaseCardProps {
-  release: ChangelogRelease;
-  markdown: MarkdownResult;
+  release: Omit<ChangelogRelease, '_meta'>;
 }
 
-export function ReleaseCard({ release, markdown }: ReleaseCardProps) {
+export function ReleaseCard({ release }: ReleaseCardProps) {
   const formattedDate = formatDate(new Date(release.date));
 
   return (
@@ -42,7 +40,7 @@ export function ReleaseCard({ release, markdown }: ReleaseCardProps) {
       </CardHeader>
       <CardContent>
         <Markdown
-          markup={markdown.markup}
+          markup={release.markdown.markup}
           className="prose prose-neutral dark:prose-invert max-w-none"
         />
       </CardContent>

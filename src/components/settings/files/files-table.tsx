@@ -46,7 +46,7 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 function toDate(value: number | Date | undefined | null): Date | null {
   if (value == null) return null;
   return value instanceof Date ? value : new Date(value);
@@ -57,6 +57,7 @@ interface FilesTableProps {
   pageIndex: number;
   pageSize: number;
   loading?: boolean;
+  error?: ReactNode;
   uploading?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
@@ -73,6 +74,7 @@ export function FilesTable({
   pageIndex,
   pageSize,
   loading,
+  error,
   uploading,
   onPageChange,
   onPageSizeChange,
@@ -344,6 +346,7 @@ export function FilesTable({
         </Dialog>
       </div>
 
+      {data.length > 0 && error}
       <div className="relative flex flex-col gap-4 overflow-auto">
         <div className="overflow-hidden rounded-lg border">
           <Table>
@@ -388,6 +391,12 @@ export function FilesTable({
                     ))}
                   </TableRow>
                 ))
+              ) : error ? (
+                <TableRow>
+                  <TableCell colSpan={table.getVisibleLeafColumns().length}>
+                    {error}
+                  </TableCell>
+                </TableRow>
               ) : (
                 <TableRow>
                   <TableCell
@@ -401,7 +410,9 @@ export function FilesTable({
             </TableBody>
           </Table>
         </div>
-        <DataTablePagination table={table} className="px-0" />
+        {(!error || data.length > 0) && (
+          <DataTablePagination table={table} className="px-0" />
+        )}
       </div>
     </div>
   );

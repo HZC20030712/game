@@ -1,0 +1,60 @@
+{
+  "maxCssGzipKiB": 35,
+  "routes": [
+    {
+      "path": "/",
+      "sources": ["src/routes/index.tsx"],
+      "maxJsGzipKiB": 470
+    },
+    {
+      "path": "/pricing",
+      "sources": ["src/routes/(pages)/pricing.tsx"],
+      "maxJsGzipKiB": 460
+    },
+    {
+      "path": "/blog",
+      "sources": ["src/routes/blog/index.tsx"],
+      "maxJsGzipKiB": 445
+    },
+    {
+      "path": "/blog/$slug",
+      "sources": ["src/routes/blog/$slug.tsx"],
+      "maxJsGzipKiB": 445
+    },
+    {
+      "path": "/ai",
+      "sources": ["src/routes/(pages)/ai.tsx"],
+      "maxJsGzipKiB": 470
+    },
+    {
+      "path": "/auth/login",
+      "sources": ["src/routes/auth.tsx", "src/routes/auth/login.tsx"],
+      "maxJsGzipKiB": 445
+    },
+    {
+      "path": "/dashboard",
+      "sources": ["src/routes/dashboard.tsx", "src/routes/dashboard/index.tsx"],
+      "maxJsGzipKiB": 595
+    },
+    {
+      "path": "/settings/files",
+      "sources": ["src/routes/settings.tsx", "src/routes/settings/files.tsx"],
+      "maxJsGzipKiB": 490
+    },
+    {
+      "path": "/settings/billing",
+      "sources": ["src/routes/settings.tsx", "src/routes/settings/billing.tsx"],
+      "maxJsGzipKiB": 460
+    },
+    {
+      "path": "/settings/apikeys",
+      "sources": ["src/routes/settings.tsx", "src/routes/settings/apikeys.tsx"],
+      "maxJsGzipKiB": 485
+    },
+    {
+      "path": "/admin/users",
+      "sources": ["src/routes/admin.tsx", "src/routes/admin/users.tsx"],
+      "maxJsGzipKiB": 535
+    }
+  ]
+}

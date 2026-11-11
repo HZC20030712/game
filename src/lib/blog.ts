@@ -1,9 +1,12 @@
+import '@tanstack/react-start/server-only';
 import { allBlogs } from 'content-collections';
 import type { Blog } from 'content-collections';
 import { websiteConfig } from '@/config/website';
 import { baseLocale, getLocale, type Locale } from '@/lib/locale';
 
 export type BlogPost = Blog & { locale: Locale; slug: string };
+
+export type BlogSummary = Omit<BlogPost, 'markdown' | '_meta'>;
 
 const DEFAULT_PAGE_SIZE = 6;
 
@@ -28,18 +31,23 @@ export function getPostBySlug(
   );
 }
 
-export function getPaginatedPosts(page: number): {
-  posts: BlogPost[];
+export function getPaginatedPosts(
+  page: number,
+  locale: Locale = getLocale()
+): {
+  posts: BlogSummary[];
   totalPages: number;
   currentPage: number;
 } {
   const pageSize = getPageSize();
-  const sorted = getSortedPosts();
+  const sorted = getSortedPosts(locale);
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const currentPage = Math.max(1, Math.min(page, totalPages));
   const start = (currentPage - 1) * pageSize;
   return {
-    posts: sorted.slice(start, start + pageSize),
+    posts: sorted
+      .slice(start, start + pageSize)
+      .map(({ markdown, _meta, ...summary }) => summary),
     totalPages,
     currentPage,
   };

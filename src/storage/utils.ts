@@ -1,11 +1,10 @@
 import { DEFAULT_AVATARS_FOLDER } from './constants';
 
 /**
- * Public folders – files in these folders are shared/public resources:
- * - No userId scoping (stored directly under folder/)
- * - No userFiles DB record
- *
- * Add new folder prefixes here when needed.
+ * Public folders stay publicly readable. New uploads retain userId scoping
+ * and a userFiles ownership record so only the owner can delete them.
+ * Historical untracked objects stay readable; folder membership or an image
+ * URL never proves ownership for deletion.
  */
 export const PUBLIC_FOLDERS: readonly string[] = [
   DEFAULT_AVATARS_FOLDER,
@@ -30,7 +29,7 @@ export function sanitizeFolder(folder?: string): string | undefined {
 }
 
 /**
- * Check if a folder is a public folder (shared resource, no user scoping).
+ * Check if a folder uses public visibility; ownership is still user-scoped.
  */
 export function isPublicFolder(folder?: string): boolean {
   const normalizedFolder = sanitizeFolder(folder);

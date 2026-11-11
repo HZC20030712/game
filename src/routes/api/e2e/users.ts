@@ -1,9 +1,11 @@
+import { getAuthEmail, clearAuthEmails } from '@/mail/e2e-inbox';
 import { createFileRoute } from '@tanstack/react-router';
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { account, apikey, session, user } from '@/db/auth.schema';
 import { payment, userFiles } from '@/db/app.schema';
 import { PaymentTypes } from '@/payment/types';
+import { getAllPricePlans } from '@/lib/price-plan';
 
 const TEST_EMAIL_PATTERN = 'e2e-%@example.test';
 const TEST_API_SECRET = 'local-e2e-secret';
@@ -40,6 +42,9 @@ export const Route = createFileRoute('/api/e2e/users')({
             { error: 'Invalid test email' },
             { status: 400 }
           );
+        }
+        if (url.searchParams.get('passwordResetEmail') === 'true') {
+          return Response.json({ url: getAuthEmail('forgotPassword', email) });
         }
         const paidOnly = url.searchParams.get('paid') === 'true';
 
@@ -112,6 +117,8 @@ export const Route = createFileRoute('/api/e2e/users')({
           emailVerified?: unknown;
           role?: unknown;
           customerId?: unknown;
+          billingStatus?: unknown;
+          billingExpired?: unknown;
         };
         const email = typeof body.email === 'string' ? body.email : '';
 
@@ -119,6 +126,31 @@ export const Route = createFileRoute('/api/e2e/users')({
           return Response.json(
             { error: 'Invalid test email' },
             { status: 400 }
+          );
+        }
+
+        const billingStatus = body.billingStatus;
+        if (
+          billingStatus !== undefined &&
+          billingStatus !== 'past_due' &&
+          billingStatus !== 'unpaid' &&
+          billingStatus !== 'active'
+        ) {
+          return Response.json(
+            { error: 'Invalid billing status' },
+            { status: 400 }
+          );
+        }
+        const billingPrice = billingStatus
+          ? getAllPricePlans()
+              .filter((plan) => !plan.isFree && !plan.isLifetime)
+              .flatMap((plan) => plan.prices)
+              .find((price) => price.type === PaymentTypes.SUBSCRIPTION)
+          : undefined;
+        if (billingStatus && !billingPrice) {
+          return Response.json(
+            { error: 'No subscription price configured' },
+            { status: 409 }
           );
         }
 
@@ -152,10 +184,55 @@ export const Route = createFileRoute('/api/e2e/users')({
             email: user.email,
             emailVerified: user.emailVerified,
             role: user.role,
+            customerId: user.customerId,
           });
 
         if (!updatedUser) {
           return Response.json({ error: 'User not found' }, { status: 404 });
+        }
+
+        if (billingStatus && billingPrice) {
+          // One deterministic subscription per test account; no arbitrary IDs
+          // or prices are accepted through the fixture endpoint.
+          const db = getDb();
+          const id = `e2e-billing-${updatedUser.id}`;
+          const customerId = updatedUser.customerId ?? `cus_${id}`;
+          const now = new Date();
+          const periodEnd = new Date(
+            now.getTime() +
+              (body.billingExpired === true ? -1000 : 30 * 24 * 60 * 60 * 1000)
+          );
+          await db
+            .update(user)
+            .set({ customerId })
+            .where(eq(user.id, updatedUser.id));
+          await db
+            .insert(payment)
+            .values({
+              id,
+              userId: updatedUser.id,
+              customerId,
+              subscriptionId: `sub_${id}`,
+              priceId: billingPrice.priceId,
+              type: PaymentTypes.SUBSCRIPTION,
+              scene: 'subscription',
+              interval: billingPrice.interval,
+              status: billingStatus,
+              paid: billingStatus === 'active',
+              periodStart: now,
+              periodEnd,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: payment.id,
+              set: {
+                status: billingStatus,
+                paid: billingStatus === 'active',
+                periodEnd,
+                updatedAt: now,
+              },
+            });
         }
 
         return Response.json({ user: updatedUser });
@@ -163,6 +240,7 @@ export const Route = createFileRoute('/api/e2e/users')({
       DELETE: async ({ request }) => {
         const accessError = assertE2EAccess(request);
         if (accessError) return accessError;
+        clearAuthEmails();
 
         const db = getDb();
         const rows = await db

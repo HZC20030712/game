@@ -31,7 +31,7 @@ import {
   IconUserX,
   IconX,
 } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -83,6 +83,7 @@ interface UsersTableProps {
   sorting: SortingState;
   filters?: ColumnFiltersState;
   loading?: boolean;
+  error?: ReactNode;
   onSearch: (value: string) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
@@ -98,6 +99,7 @@ export function UsersTable({
   sorting,
   filters = [],
   loading,
+  error,
   onSearch,
   onPageChange,
   onPageSizeChange,
@@ -388,6 +390,7 @@ export function UsersTable({
           />
         </div>
       </DataTableAdvancedToolbar>
+      {data.length > 0 && error}
       <div className="relative flex flex-col gap-4 overflow-auto">
         <div className="overflow-hidden rounded-lg border">
           <Table>
@@ -432,6 +435,12 @@ export function UsersTable({
                     ))}
                   </TableRow>
                 ))
+              ) : error ? (
+                <TableRow>
+                  <TableCell colSpan={table.getVisibleLeafColumns().length}>
+                    {error}
+                  </TableCell>
+                </TableRow>
               ) : (
                 <TableRow>
                   <TableCell
@@ -445,7 +454,9 @@ export function UsersTable({
             </TableBody>
           </Table>
         </div>
-        <DataTablePagination table={table} className="px-0" />
+        {(!error || data.length > 0) && (
+          <DataTablePagination table={table} className="px-0" />
+        )}
       </div>
     </div>
   );

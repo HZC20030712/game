@@ -4,6 +4,7 @@
     "src/start.tsx",
     "src/server.ts",
     "src/router.tsx",
+    "src/integrations/devtools.tsx",
     "src/routes/**/*.ts",
     "src/routes/**/*.tsx",
     "scripts/**/*.ts"

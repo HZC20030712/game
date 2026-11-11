@@ -165,7 +165,9 @@ To run a subset of the specification:
 pnpm e2e:stripe -- --grep "monthly subscription"
 ```
 
-The zero-cost test creates and cleans up its own one-use 100% promotion code.
+The discount tests create and clean up their own one-use promotion codes: 100%
+and 50% off for Lifetime, and 100% and 50% off the first monthly subscription
+period.
 To force the exact recovery path where Checkout has not created a local row,
 forward only `invoice.paid` while running that focused test:
 

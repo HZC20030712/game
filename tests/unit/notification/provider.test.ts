@@ -111,8 +111,8 @@ describe('Discord payment notification', () => {
       new DiscordProvider().sendPaymentNotification(payment)
     ).resolves.toBeUndefined();
     expect(mocks.error).toHaveBeenCalledWith(
-      'Failed to send Discord message:',
-      expect.any(String)
+      'Failed to send Discord notification:',
+      expect.any(Error)
     );
     expect(mocks.log).not.toHaveBeenCalled();
   });
@@ -178,8 +178,8 @@ describe('Feishu payment notification', () => {
       new FeishuProvider().sendPaymentNotification(payment)
     ).resolves.toBeUndefined();
     expect(mocks.error).toHaveBeenCalledWith(
-      'Failed to send Feishu message:',
-      expect.any(String)
+      'Failed to send Feishu notification:',
+      expect.any(Error)
     );
     expect(mocks.log).not.toHaveBeenCalled();
   });

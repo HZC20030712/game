@@ -5,9 +5,9 @@ This directory contains the real Creem Test Mode browser flow in
 Lifetime checkout, declined payments, webhook-backed D1 payment state, and
 scheduled subscription cancellation.
 
-Creem does not provide a local webhook-forwarding CLI in this workflow. Use an
-HTTPS tunnel for the local webhook route and configure the endpoint in Creem
-Test Mode.
+This workflow uses an HTTPS tunnel for the local webhook route. Configure the
+Creem Test Mode endpoint through the public webhook management API below;
+Dashboard configuration is an alternative.
 
 ## Manual local testing
 
@@ -60,19 +60,52 @@ Copy the `https://....trycloudflare.com` URL printed by Cloudflared. The
 `--config /dev/null` option prevents the command from reading an existing
 `~/.cloudflared/config.yml`. Keep the tunnel running while testing.
 
-### 3. Configure the Creem Test Mode webhook
+### 3. Configure the Creem Test Mode webhook through the API
 
-In the Creem Dashboard, switch to Test Mode and add an HTTP webhook endpoint:
+Prefer the public API when setting up local payment testing. A Dashboard login
+is not required when the configured API key has `webhooks:read` and
+`webhooks:write` access. Use `https://test-api.creem.io` with the existing
+`CREEM_API_KEY`; authenticate with the `x-api-key` header. Do not use the
+production API for this workflow.
+
+1. `GET /v1/webhooks` lists endpoints in `items`, with `pagination`. Follow
+   pagination when necessary. Identify the existing local-test endpoint; do
+   not repoint unrelated endpoints.
+2. `GET /v1/webhooks/{id}/secret` retrieves its signing secret. Compare it to
+   the locally loaded `CREEM_WEBHOOK_SECRET` without printing either value.
+   If the endpoint is ambiguous or the secrets differ, resolve that before
+   changing it.
+3. `PATCH /v1/webhooks/{id}` with only `{ "url": "<tunnel>/api/webhooks/creem" }`
+   updates the destination while retaining the existing signing secret, event
+   subscriptions and status. Do not delete and recreate the endpoint merely
+   because a temporary tunnel URL changed.
+4. Retrieve the endpoint and secret again. Verify Test Mode, the new URL,
+   enabled status, the original event subscriptions and unchanged secret.
+
+The installed `creem` SDK version 1.4.4 does not expose webhook management.
+Use direct REST requests (for example, Node `fetch`) rather than requiring a
+dependency upgrade or a manual Dashboard visit. Load credentials with Vite's
+`loadEnv('development', process.cwd(), '')` for manual testing, or `e2e` for
+the isolated suite. Keep keys and signing secrets out of shell arguments and
+logs; never print raw API responses containing a `secret` field.
+
+If no suitable endpoint exists, `POST /v1/webhooks` can create one. Store its
+returned secret in the git-ignored local environment file and restart the
+Worker. The Dashboard remains a fallback if the API key lacks the required
+permissions; request missing credentials through secure input, not chat.
+
+The endpoint URL is:
 
 ```text
 https://xxxx.trycloudflare.com/api/webhooks/creem
 ```
 
-Subscribe the endpoint to the events handled by this project:
+For a new endpoint, subscribe to the events handled by this project:
 
 - `checkout.completed`
 - `subscription.active`
 - `subscription.paid`
+- `subscription.update`
 - `subscription.scheduled_cancel`
 - `subscription.canceled`
 - `subscription.expired`
@@ -81,10 +114,22 @@ Subscribe the endpoint to the events handled by this project:
 - `subscription.trialing`
 - `subscription.paused`
 
-Copy the endpoint signing secret into `CREEM_WEBHOOK_SECRET` and restart
-`pnpm dev` if the value changed. The local route expects the raw request body
-and the `creem-signature` header. If the temporary tunnel URL changes, update
-the Dashboard endpoint and use the new URL.
+The local route expects the raw request body and the `creem-signature` header.
+If the temporary tunnel URL changes, repeat the API update above. A request
+signed locally with the configured secret can check tunnel reachability and
+signature verification, but does not prove Creem delivered a payment event;
+complete Checkout and verify the real callback and D1 state separately.
+
+Verified on 2026-11-11: the existing Test Mode endpoint was updated through
+REST, its original signing secret and subscriptions were retained, and the
+signed request through the public tunnel returned HTTP 200. Temporary URLs,
+account-specific endpoint IDs and secret values are intentionally not recorded
+here.
+
+Official references: [webhook management](https://docs.creem.io/code/webhooks),
+[list endpoints](https://docs.creem.io/api-reference/endpoint/list-webhooks),
+[update endpoint](https://docs.creem.io/api-reference/endpoint/update-webhook),
+and [retrieve signing secret](https://docs.creem.io/api-reference/endpoint/get-webhook-secret).
 
 ### 4. Complete a hosted checkout
 
@@ -129,7 +174,7 @@ while the subscription remains active.
 
 `pnpm e2e:creem` starts the isolated local Worker and D1 state automatically
 through `playwright.creem.config.ts`. It does not start Cloudflared and does
-not register the Creem Dashboard webhook automatically. The default E2E port
+not register the Creem webhook automatically. The default E2E port
 is `3021`.
 
 Put the required sandbox variables in the git-ignored `.env.e2e` file or
@@ -146,8 +191,8 @@ VITE_CREEM_PRODUCT_PRO_YEARLY=prod_...
 VITE_CREEM_PRODUCT_LIFETIME=prod_...
 ```
 
-Before running the paid flow, expose port `3021` and register the corresponding
-`/api/webhooks/creem` URL in Creem Test Mode:
+Before running the paid flow, expose port `3021` and configure the corresponding
+`/api/webhooks/creem` URL through the Test Mode API described above:
 
 ```bash
 cloudflared --config /dev/null tunnel \
@@ -172,9 +217,26 @@ pnpm e2e:creem -- --grep "monthly subscription"
 ```
 
 Use `CREEM_E2E_PORT` to select another isolated port; the tunnel URL and
-Dashboard webhook must target that same port.
+registered webhook must target that same port.
+
+The declined-card test requires the real checkout confirmation response to
+contain `success: false` and `PAYMENT_DECLINED`, then checks that no paid D1 row
+exists. The SDK clients explicitly suppress raw HTTP debug logs because the
+SDK interprets any nonempty `CREEM_DEBUG` value as enabling credential-bearing
+request logs, including the string `false`.
 
 ## Troubleshooting
+
+If hosted navigation fails with `ERR_CONNECTION_CLOSED` or times out while
+an independent request succeeds, a system proxy can be the cause. Opt into a
+direct connection for the test browser:
+
+```bash
+CREEM_E2E_DIRECT_NETWORK=true pnpm e2e:creem
+```
+
+This adds Chromium's `--no-proxy-server` option for this suite only. The default
+keeps the browser's normal network routing; no system proxy settings change.
 
 - The checkout uses the wrong product: verify `CREEM_DEBUG=true`,
   `VITE_PAYMENT_PROVIDER=creem`, and that the product IDs are from Creem Test

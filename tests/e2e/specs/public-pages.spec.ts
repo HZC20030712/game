@@ -87,7 +87,11 @@ test.describe('public page smoke coverage', () => {
     expect(nestedButtonErrors).toEqual([]);
 
     await mobileNavigation.getByTestId('mobile-nav-login-trigger').click();
-    await expect(page).toHaveURL(/\/auth\/login\/?$/);
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/auth/login' &&
+        url.searchParams.get('callbackUrl') === '/dashboard'
+    );
   });
 
   test('health check responds with pong', async ({ request }) => {
@@ -127,5 +131,30 @@ test('localized content metadata and sitemap agree', async ({
     '/zh/blog/getting-started',
   ]) {
     expect(xml).toContain(`<loc>${origin}${path}</loc>`);
+  }
+});
+
+test('auth pages expose noindex to crawlers', async ({ request }) => {
+  for (const locale of locales) {
+    for (const path of [
+      '/auth/login',
+      '/auth/register',
+      '/auth/forgot-password',
+      '/auth/reset-password',
+    ]) {
+      const response = await request.get(localizedPath(path, locale));
+      expect(response.ok()).toBe(true);
+      expect(await response.text()).toMatch(
+        /<meta\s+name="robots"\s+content="noindex"\s*\/?\s*>/
+      );
+    }
+  }
+  const response = await request.get('/robots.txt');
+  expect(response.ok()).toBe(true);
+  const robots = await response.text();
+  expect(robots).not.toMatch(/^Disallow: \/(?:zh\/)?auth/m);
+  for (const path of ['/admin', '/settings', '/dashboard']) {
+    expect(robots).toContain(`Disallow: ${path}`);
+    expect(robots).toContain(`Disallow: /zh${path}`);
   }
 });

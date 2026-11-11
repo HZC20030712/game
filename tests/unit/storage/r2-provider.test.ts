@@ -374,14 +374,14 @@ describe('R2 provider configuration', () => {
     await provider.listUserFiles('user-1', { limit: 500 });
 
     expect(bucket.list).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: 101, prefix: `userfiles/user-1/` })
+      expect.objectContaining({ limit: 100, prefix: `userfiles/user-1/` })
     );
   });
 
-  test('reports hasMore and drops the lookahead object when truncated', async () => {
+  test('preserves every object and the next cursor when truncated', async () => {
     const provider = new R2Provider();
     bucket.list.mockResolvedValueOnce({
-      objects: Array.from({ length: 3 }, (_, index) => ({
+      objects: Array.from({ length: 2 }, (_, index) => ({
         key: `userfiles/user-1/${index}.txt`,
         size: index,
         uploaded: new Date(0),
@@ -392,7 +392,15 @@ describe('R2 provider configuration', () => {
 
     const page = await provider.listUserFiles('user-1', { limit: 2 });
 
-    expect(page.objects).toHaveLength(2);
+    expect(page.objects.map((object) => object.key)).toEqual([
+      'userfiles/user-1/0.txt',
+      'userfiles/user-1/1.txt',
+    ]);
+    expect(bucket.list).toHaveBeenCalledWith({
+      prefix: 'userfiles/user-1/',
+      limit: 2,
+      cursor: undefined,
+    });
     expect(page.hasMore).toBe(true);
     expect(page.nextCursor).toBe('next-page');
   });

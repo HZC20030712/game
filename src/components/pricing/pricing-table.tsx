@@ -37,6 +37,7 @@ export function PricingTable({
   const hasMonthly = subscriptionPlans.some((p) =>
     p.prices.some(
       (pr) =>
+        !pr.disabled &&
         pr.type === PaymentTypes.SUBSCRIPTION &&
         pr.interval === PlanIntervals.MONTH
     )
@@ -44,10 +45,17 @@ export function PricingTable({
   const hasYearly = subscriptionPlans.some((p) =>
     p.prices.some(
       (pr) =>
+        !pr.disabled &&
         pr.type === PaymentTypes.SUBSCRIPTION &&
         pr.interval === PlanIntervals.YEAR
     )
   );
+  const selectedInterval =
+    interval === PlanIntervals.MONTH && !hasMonthly && hasYearly
+      ? PlanIntervals.YEAR
+      : interval === PlanIntervals.YEAR && !hasYearly && hasMonthly
+        ? PlanIntervals.MONTH
+        : interval;
   const totalVisible =
     freePlans.length + subscriptionPlans.length + oneTimePlans.length;
   return (
@@ -56,7 +64,7 @@ export function PricingTable({
         <div className="flex justify-center">
           <ToggleGroup
             size="sm"
-            value={[interval] as const}
+            value={[selectedInterval] as const}
             onValueChange={(v) => {
               const next = v?.[0];
               if (next === PlanIntervals.MONTH || next === PlanIntervals.YEAR)
@@ -107,7 +115,7 @@ export function PricingTable({
           <PricingCard
             key={plan.id}
             plan={plan}
-            interval={interval}
+            interval={selectedInterval}
             paymentType={PaymentTypes.SUBSCRIPTION}
             metadata={metadata}
             isCurrentPlan={currentPlanId === plan.id}

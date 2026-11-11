@@ -2,7 +2,7 @@
 
 Email subscribe / unsubscribe / status, driven by **Resend**, **Beehiiv**, or **MailCheap**. Config via `websiteConfig.newsletter`; env from **serverEnv** (`src/env/server.ts`). Status checks use the [Cache](./cache.md) module when `websiteConfig.cache` is enabled. See [Env](./env.md) for variable list and where to set them.
 
-**Consumers:** TanStack Start server functions in `src/api/newsletter.ts` (there are no REST routes under `routes/api/newsletter/`), hooks (`use-newsletter`), settings card (`NewsletterFormCard`), marketing block (`NewsletterCard` on the homepage), waitlist form (`WaitlistFormCard`), and the Better Auth sign-up hook (auto-subscribe). A welcome email after subscribe is sent by the **Mail** module when `websiteConfig.mail.fromEmail` is set.
+**Consumers:** TanStack Start server functions in `src/api/newsletter.ts` (there are no REST routes under `routes/api/newsletter/`), hooks (`use-newsletter`), settings card (`NewsletterFormCard`), marketing block (`NewsletterCard` on the homepage), waitlist form (`WaitlistFormCard`), and the Better Auth verification and verified-user creation hooks (auto-subscribe). A welcome email after subscribe is sent by the **Mail** module when `websiteConfig.mail.fromEmail` is set.
 
 ---
 
@@ -36,7 +36,7 @@ src/newsletter/
 |--------|-----|-------------|
 | `websiteConfig.newsletter` | `enable` | Master switch; when false, the server functions throw and the UI hides. |
 | | `provider` | `'resend'` \| `'beehiiv'` \| `'mailcheap'`. |
-| | `autoSubscribeAfterSignUp` | If true, new users are subscribed after sign-up via Better Auth `databaseHooks.user.create.after` in `src/auth/auth.ts`. Failures are logged and do not block sign-up. |
+| | `autoSubscribeAfterSignUp` | If true, email/password signups are subscribed after successful email verification; new users whose emails are already verified (such as Google users) are subscribed on creation. Both Better Auth hooks call `subscribeVerifiedUser` in `src/auth/subscribe-verified-user.ts`. Login and ordinary profile updates do not resubscribe users. Failures are logged and do not block signup or verification; local E2E mode skips external calls. |
 | `serverEnv` (`src/env/server.ts`) | `RESEND_API_KEY` | Required when provider is `resend` (shared with Mail if used). |
 | | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | Both required when provider is `beehiiv`. |
 | | `MAILCHEAP_API_KEY`, `MAILCHEAP_NEWSLETTER_ID` | Both required when provider is `mailcheap`; full-access key and newsletter ID or slug. |

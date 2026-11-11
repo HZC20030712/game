@@ -1,3 +1,4 @@
+import { NOTIFICATION_TIMEOUT_MS } from '@/notification/constants';
 import { logOperationalEvent } from '@/lib/observability';
 import { websiteConfig } from '@/config/website';
 import { serverEnv } from '@/env/server';
@@ -9,25 +10,20 @@ import type {
 
 /**
  * Send a message to Discord via webhook.
- * @returns whether the webhook accepted the message
  */
 async function sendMessage(
   webhookUrl: string,
   body: Record<string, unknown>
-): Promise<boolean> {
+): Promise<void> {
   const response = await fetch(webhookUrl, {
     method: 'POST',
+    signal: AbortSignal.timeout(NOTIFICATION_TIMEOUT_MS),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    logOperationalEvent.error(
-      'Failed to send Discord message:',
-      response.statusText
-    );
-    return false;
+    throw new Error(`Discord webhook returned HTTP ${response.status}`);
   }
-  return true;
 }
 
 export class DiscordProvider implements NotificationProvider {
@@ -74,8 +70,7 @@ export class DiscordProvider implements NotificationProvider {
         ],
       };
       if (this.avatarUrl) body.avatar_url = this.avatarUrl;
-      const accepted = await sendMessage(this.webhookUrl, body);
-      if (!accepted) return;
+      await sendMessage(this.webhookUrl, body);
       logOperationalEvent.log(
         `Successfully sent Discord notification for user ${userName}`
       );

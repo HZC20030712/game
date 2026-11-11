@@ -15,11 +15,13 @@ test.describe('file settings', () => {
     await cleanupE2EUsers(request);
   });
 
-  test('uploads, reads, and deletes a private file', async ({
+  test('uploads, restricts reads to its owner, and deletes a private file', async ({
     page,
     request,
+    browser,
   }) => {
     const user = await registerE2EUser(request);
+    const other = await registerE2EUser(request);
     const fileName = `e2e-file-${Date.now().toString().slice(-6)}.txt`;
     const fileBody = 'E2E private file fixture';
 
@@ -77,6 +79,23 @@ test.describe('file settings', () => {
       .locator('a[target="_blank"]')
       .getAttribute('href');
     expect(fileUrl).toBeTruthy();
+    const origin = new URL(page.url()).origin;
+    const outsider = await browser.newContext({ baseURL: origin });
+    try {
+      const anonymousRead = await outsider.request.get(fileUrl!);
+      expect(anonymousRead.status()).toBe(403);
+      expect(await anonymousRead.text()).not.toContain(fileBody);
+      const login = await outsider.request.post('/api/auth/sign-in/email', {
+        headers: { Origin: origin },
+        data: { email: other.email, password: other.password },
+      });
+      expect(login.status()).toBe(200);
+      const otherRead = await outsider.request.get(fileUrl!);
+      expect(otherRead.status()).toBe(403);
+      expect(await otherRead.text()).not.toContain(fileBody);
+    } finally {
+      await outsider.close();
+    }
     const download = await page.evaluate(async (url) => {
       const response = await fetch(url);
       return {

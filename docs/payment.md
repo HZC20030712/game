@@ -16,7 +16,7 @@ All functions in `src/api/payment.ts` use `authApiMiddleware`.
 
 - `createCheckoutSession` — create a checkout session for the current user; returns `{ url, id }`. Adds `userId` and `userName` to the checkout metadata, plus a server-generated `paymentReference` for hosted post-checkout providers.
 - `createCustomerPortalSession` — create a billing portal session: Stripe Customer Portal, Creem customer portal, or Waffo's shared consumer portal URL. Requires `user.customerId` unless the provider sets `requiresCustomerId = false` (Waffo).
-- `getCurrentPlan` — current plan and subscription for the current user. A completed Lifetime payment wins over subscriptions; otherwise the latest `active`/`trialing` subscription; otherwise the free plan.
+- `getCurrentPlan` — current plan and subscription for the current user. A completed Lifetime payment wins over subscriptions; otherwise the latest `active`/`trialing` subscription; otherwise the free plan. The separate `billingSubscription` field retains the latest manageable subscription, including `past_due` and `unpaid`, without granting paid entitlement. Billing keeps the original subscription and portal action visible so the customer can recover payment; it does not offer a new upgrade in place of that recovery action.
 - `checkPaymentCompletion` — whether the current user's payment for a Stripe Checkout Session ID or hosted-provider order reference is paid.
 
 Client-supplied Checkout success/cancel URLs and Customer Portal return URLs
@@ -37,6 +37,25 @@ The checkout is always hosted by the payment provider, so language and theme fol
 - **Creem** — the checkout auto-detects the browser language (42 languages, switchable on the page); there is no locale parameter. The template appends the site's resolved theme as `?theme=dark|light` to the checkout URL; without it the store default theme is used.
 - **Waffo** — the site locale is mapped to the checkout `language` (`en` → `en`, `zh` → `zh-Hans`; customers can still switch on the page) and the site's resolved theme is passed as `darkMode` (`true`/`false`, omit → store default).
 
+### Promotion codes
+
+A price with `allowPromotionCode: true` in `src/config/payment.ts` shows a code
+entry field on the hosted checkout. The template enables it for every paid price
+(Pro monthly, Pro yearly and Lifetime); remove the flag from a price to hide the
+field.
+
+- **Stripe** — maps to `allow_promotion_codes`. Codes are Stripe promotion codes
+  backed by a coupon. A fully discounted one-time order has no PaymentIntent; a
+  fully discounted first subscription period still collects a card for renewals.
+- **Waffo** — maps to `allowPromotionCodes` (SDK 0.27+). Buyers can enter a
+  coupon's own code or one of its promotion codes. A $0.00 order still passes
+  through the hosted payment step.
+- **Creem** — not wired; the flag is ignored.
+
+Webhook handling does not depend on the discount: the payment row records the
+list price ID and becomes paid when the provider confirms the (possibly $0)
+charge.
+
 ### Module layout
 
 | Path | Purpose |
@@ -51,7 +70,8 @@ The checkout is always hosted by the payment provider, so language and theme fol
 | `src/payment/provider/waffo.ts` | Waffo Pancake provider implementation |
 | `src/api/payment.ts` | Server functions (provider-agnostic) |
 | `src/lib/price-plan.ts` | Plan/price helpers from config |
-| `src/config/website.ts` | `price.plans` and env-based price/product IDs |
+| `src/config/payment.ts` | Complete provider and plan configuration, including prices and translated display getters |
+| `src/config/website.ts` | Initializes the payment configuration with client environment and locale helpers |
 
 ---
 
@@ -139,6 +159,31 @@ Partial refunds do not revoke access.
 
 ---
 
+### Stripe subscription synchronization
+
+`customer.subscription.updated` is a signal to retrieve the current subscription
+from Stripe, not a snapshot to replay into the database. `invoice.paid` uses the
+same synchronization path for existing subscriptions. State, price, interval,
+periods, and cleared trial dates come from that fresh response.
+
+The local row is read before the provider request. Writes compare its `updatedAt`
+value and advance it by at least one millisecond, even within the same clock tick.
+If another webhook changed the row while the request was running, the handler
+fails so Stripe redelivers the event, which then reads the row and Stripe
+subscription again instead of applying an older response. This is a local concurrency
+revision; it does not use Stripe's second-resolution `event.created` for ordering.
+
+A signed `customer.subscription.deleted` event records terminal cancellation and
+advances the same revision. Canceled and incomplete-expired subscriptions are not
+reactivated under the same subscription ID. Subscription update and delete
+events without a local row are logged and acknowledged. Row creation reads the
+current Stripe subscription, but a state change between that read and insertion
+can still be missed. This narrow creation window and the conditional duplicate-row
+case are deferred under the [accepted implementation decisions](others/implementation-decisions.md#defer-the-remaining-stripe-edge-cases-without-new-evidence),
+not guaranteed absent. Provider read failures are retried.
+Duplicate events may trigger another current-state read, but do not replay the
+one-time purchase notification or restore refunded Lifetime access.
+
 ## Creem
 
 [Creem](https://creem.io) is a merchant-of-record (MoR) payment platform. It handles global tax compliance, payouts, and provides a simpler setup compared to Stripe.
@@ -156,7 +201,11 @@ Partial refunds do not revoke access.
 
 3. **Creem Dashboard**:
    - Create Products for Pro (monthly/yearly) and Lifetime.
-   - Webhook: Settings → Webhooks → Add endpoint: `https://your-domain.com/api/webhooks/creem`
+4. **Webhook registration (API preferred)**:
+   - Creem exposes `GET /v1/webhooks`, `POST /v1/webhooks`, `PATCH /v1/webhooks/{id}` and `GET /v1/webhooks/{id}/secret`. API keys need `webhooks:read` / `webhooks:write` access. Use `https://test-api.creem.io` for Test Mode and `https://api.creem.io` for production.
+   - When a local tunnel URL changes, update the existing test endpoint with only the new `url`. Verify its original signing secret matches `CREEM_WEBHOOK_SECRET` and remains unchanged; preserve its event subscriptions and enabled status. A Dashboard visit is not required with a suitable API key.
+   - The installed SDK 1.4.4 lacks webhook management methods; direct REST requests work without upgrading it. See the [local Creem setup guide](../tests/e2e/creem/README.md#3-configure-the-creem-test-mode-webhook-through-the-api) for the verified procedure and [official API reference](https://docs.creem.io/api-reference/endpoint/update-webhook).
+   - Dashboard fallback: Settings → Webhooks → Add endpoint: `https://your-domain.com/api/webhooks/creem`.
      Events handled by the provider: `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.update`, `subscription.trialing`, `subscription.scheduled_cancel`, `subscription.canceled`, `subscription.expired`, `subscription.past_due`, `subscription.unpaid`, `subscription.paused`. Other events are logged and ignored. `subscription.expired` remains recoverable and maps to `past_due`; only `subscription.canceled` is terminal. `subscription.unpaid` suspends access after collection attempts are exhausted.
 
 ### Key differences from Stripe
@@ -187,6 +236,29 @@ successfully processed event may also be delivered again. Signature failures
 return `400` because retrying the same invalid request cannot make it valid.
 Check the Worker logs for `Creem webhook error`.
 
+Canceled subscriptions are terminal: later lifecycle events for the same
+subscription are acknowledged without changing state, while a missing row still
+triggers a retry. For other subscription lifecycle events, the handler reads the
+current subscription through the Creem SDK, resolving its product separately if
+only a product ID is returned. Status, product, billing interval, period dates,
+trial dates and scheduled cancellation come from that current state, not from
+the delivered event's snapshot or timestamp. `scheduled_cancel` retains active
+access until the period ends; `unpaid` and `paused` suspend access. An old
+`past_due` or `expired` notification cannot revoke a subscription that Creem now
+reports as recovered.
+
+All local rows for the subscription are reconciled. Each write compares the
+local `updatedAt` revision read before the API call and advances it by at least
+1ms, even within the same clock tick. A concurrent write or failed provider query
+returns a processing failure so Creem redelivers and both states are read again.
+Reconciliation therefore adds one subscription API request per non-terminal
+delivery, plus a product request when the subscription product is unexpanded.
+
+Entitlement checks reject active subscriptions at or after a known `periodEnd`,
+and trialing subscriptions at or after either known `trialEnd` or `periodEnd`.
+Expired rows remain available through `billingSubscription` for management, without
+paid entitlement. Missing dates retain legacy behavior; Lifetime has no expiration.
+
 ## Waffo Pancake
 
 [Waffo Pancake](https://docs.waffo.ai/integrate/ai-integration) is an external Merchant of Record payment platform supporting fixed-price SaaS subscriptions and one-time products. This template integration uses Waffo's hosted checkout and consumer portal.
@@ -210,11 +282,64 @@ Keep `WAFFO_PRIVATE_KEY` server-only. For a PEM value in a Worker secret or loca
 
 - **No `user.customerId`**: Waffo has no per-merchant customer entity, so unlike Stripe and Creem, this provider never writes `user.customerId`. The `payment.customerId` column stores the buyer identity for auditability: `merchantProvidedBuyerIdentity` from the webhook, falling back to the userId. At checkout the buyer identity is the userId (or the customer email if no userId is present). Any admin feature that assumes `user.customerId` is populated will silently no-op under Waffo.
 - **Shared consumer portal**: `createCustomerPortal()` always returns the same `https://pancake.waffo.ai/consumer/portal/login` URL — no per-customer session is created. The provider declares `requiresCustomerId = false` so `src/api/payment.ts` skips the customerId guard for Waffo.
-- **`sessionId` semantics**: Waffo does not return its `CHK_*` checkout session ID in webhook payloads. The server-generated `paymentReference` is therefore sent as `orderMerchantExternalId`, inherited by webhook events, and stored in `payment.sessionId`. Post-checkout redirects use `/settings/payment?checkout_id=<reference>` and poll that exact row.
-- **Subscription periods**: `subscription.activated` stores the first period. `subscription.renewed` advances the current period, and `subscription.recovered` restores an active subscription after a successful retry. The shared payment row intentionally stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
-- **Plan changes**: `subscription.plan_changed` reads the new price from product metadata before falling back to the order metadata, which can still contain the original checkout price.
+- **`sessionId` semantics**: Waffo does not return its checkout session ID in webhook payloads. The server-generated `paymentReference` is therefore sent as `orderMerchantExternalId`, inherited by webhook events, and stored in `payment.sessionId`. Post-checkout redirects use `/settings/payment?checkout_id=<reference>` and poll that exact row.
+- **Subscription periods**: Activation and lifecycle updates query the current subscription order through the SDK's GraphQL API. The shared payment row stores only the latest period; add a dedicated ledger if your product needs per-payment historical periods.
+- **Plan changes**: The queried `subscriptionProduct.id` and `billingPeriod` determine the current price and interval. Neither checkout metadata nor a delayed event's product metadata can roll the plan back.
 - **Refund policy**: Any successful `refund.succeeded` event revokes access (`paid = false`). This is stricter than Stripe, which only revokes on a full refund; Creem refunds are not handled at all. The Waffo payload has no partial-vs-full marker, so partial refunds intended to preserve access must be handled manually.
-- **Trials**: No plan in `src/config/website.ts` sets `trialPeriodDays`, so the provider leaves `withTrial` unset and Waffo uses each product's own trial setting.
+- **Trials**: No plan in `src/config/payment.ts` sets `trialPeriodDays`, so the provider leaves `withTrial` unset and Waffo uses each product's own trial setting.
+
+### Waffo subscription synchronization
+
+Lifecycle events trigger `subscriptionOrder(id: ...)` queries through
+`client.graphql.query`. Status, periods, cancellation intent, and product come
+from that response. GraphQL errors (including errors alongside partial data),
+missing orders, unknown states, unsupported intervals, and invalid periods cause
+a retryable failure. The implementation uses fields documented by the installed
+SDK and checked by the live sandbox contract test in `pnpm e2e:waffo`.
+The live schema requires `String!` for the order ID (the SDK guide shows `ID!`).
+Its payment `refundStatus` enum uses `refunded` for a successful refund;
+`refund.succeeded` webhook data instead uses `succeeded`. Keep these contracts
+separate. The live subscription enum also includes `trialing`, which is
+preserved locally rather than rejected or rewritten to `active`. A `pending`
+order is not yet an effective subscription and still causes a retryable failure.
+The SQLite concurrency tests still mock remote responses.
+
+Each update reads the local row before querying Waffo, then updates only if its
+`updatedAt` revision still matches. Revisions advance by at least 1 ms. A conflict
+fails the webhook so Waffo redelivers it, which repeats the local read and the
+provider query. Event timestamps and delivery order are not used as
+subscription versions. This protects against overlapping handlers; convergence
+also depends on the provider query exposing current state and successful retries.
+
+The signed `subscription.canceled` event atomically sets terminal cancellation,
+revokes access, and advances that same revision. Queried `canceled`, `expired`,
+and `closed` states also become terminal locally. Later lifecycle events cannot
+reactivate the same order ID. Late activation queries current state before
+insertion; duplicate insertion never overwrites an existing row.
+
+A completed plan change replaces the Waffo order. The platform emits
+`subscription.plan_changed` for the replacement without sending the usual
+activation/cancellation pair. When that replacement has no local row, the
+handler verifies `changeOriginOrderId`, the origin's `supersededByOrderId`,
+terminal origin status, and both orders' buyer identities against the existing
+local owner. A transactional D1 batch inserts the replacement and retires the
+origin. Conflicts on the replacement ID do not overwrite its existing state;
+other insertion failures roll back the retirement. The replacement then uses
+the normal revision-protected reconciliation path. A missing origin remains
+retryable. The sandbox tests exercise both immediate upgrade and merchant-priced
+immediate downgrade; next-period execution is a separate time-dependent boundary.
+
+Refunds also advance the revision. Ordinary lifecycle updates preserve
+`paid = false`, so renewal, recovery, plan changes, and activation replay do not
+undo refund revocation. A successful refund in the queried payments revokes
+access even on late activation. This conservative policy keeps that order
+revoked until manually resolved; it does not automatically restore access for a
+later charge on the same refunded order.
+
+Missing local rows cause cancellation, ordinary lifecycle updates, and successful
+refunds to fail for retry, including a refund delivered before order creation. There is
+no persistent event inbox or tombstone: if provider retries are exhausted before
+the row exists, operators must replay the event after resolving the failure.
 
 ### Waffo webhook responses
 

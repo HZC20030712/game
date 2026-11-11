@@ -1,3 +1,4 @@
+import { getPriceForPlan } from '@/lib/price-plan';
 import { m } from '@/locale/paraglide/messages';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -10,31 +11,14 @@ import {
 import { authClient } from '@/auth/client';
 import { formatPrice } from '@/lib/formatter';
 import { cn } from '@/lib/utils';
-import type {
-  PaymentType,
-  PlanInterval,
-  Price,
-  PricePlan,
-} from '@/payment/types';
-import { PlanIntervals, PaymentTypes } from '@/payment/types';
+import type { PaymentType, PlanInterval, PricePlan } from '@/payment/types';
+import { PlanIntervals } from '@/payment/types';
 import { IconCircleCheck, IconCircleX } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { CheckoutButton } from './create-checkout-button';
 import { Routes } from '@/lib/routes';
-function getPriceForPlan(
-  plan: PricePlan,
-  interval?: PlanInterval,
-  paymentType?: PaymentType
-): Price | undefined {
-  if (plan.isFree) return undefined;
-  return plan.prices.find((p) => {
-    if (paymentType === PaymentTypes.ONE_TIME)
-      return p.type === PaymentTypes.ONE_TIME;
-    return p.type === PaymentTypes.SUBSCRIPTION && p.interval === interval;
-  });
-}
 interface PricingCardProps {
   plan: PricePlan;
   interval?: PlanInterval;

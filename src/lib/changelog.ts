@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only';
 import { allChangelogs } from 'content-collections';
 import type { Changelog } from 'content-collections';
 import { getLocale, type Locale } from '@/lib/locale';

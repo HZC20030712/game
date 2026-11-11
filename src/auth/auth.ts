@@ -1,11 +1,10 @@
-import type { User } from 'better-auth';
 import { betterAuth } from 'better-auth/minimal';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { tanstackStartCookies } from 'better-auth/tanstack-start';
 import { getDb } from '@/db';
 import { sendEmail } from '@/mail';
 import { sendAuthEmail } from '@/auth/send-auth-email';
-import { subscribe } from '@/newsletter';
+import { subscribeVerifiedUser } from '@/auth/subscribe-verified-user';
 import { getBaseUrl } from '@/lib/urls';
 import { serverEnv } from '@/env/server';
 import { websiteConfig } from '@/config/website';
@@ -120,7 +119,7 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
     // https://www.better-auth.com/docs/concepts/session-management#session-freshness
     // https://www.better-auth.com/docs/concepts/users-accounts#authentication-requirements
-    // disable freshness check for user deletion
+    // disable freshness checks for sensitive account operations
     freshAge: 0 /* 60 * 60 * 24 */,
   },
   emailAndPassword: {
@@ -143,6 +142,7 @@ export const auth = betterAuth({
   emailVerification: {
     // https://www.better-auth.com/docs/concepts/email#auto-signin-after-verification
     autoSignInAfterVerification: true,
+    afterEmailVerification: subscribeVerifiedUser,
     // https://www.better-auth.com/docs/authentication/email-password#require-email-verification
     sendVerificationEmail: async ({ user, url }) => {
       await sendAuthEmail(
@@ -187,18 +187,12 @@ export const auth = betterAuth({
         input: false,
       },
     },
-    // https://www.better-auth.com/docs/concepts/users-accounts#delete-user
-    deleteUser: {
-      enabled: websiteConfig.auth?.enableDeleteAccount ?? false,
-    },
   },
   databaseHooks: {
     // https://www.better-auth.com/docs/concepts/database#database-hooks
     user: {
       create: {
-        after: async (user) => {
-          await onCreateUser(user);
-        },
+        after: subscribeVerifiedUser,
       },
     },
   },
@@ -239,36 +233,3 @@ export const auth = betterAuth({
     },
   },
 });
-
-/**
- * Runs after a new user is created. Auto-subscribes to newsletter when enabled.
- */
-async function onCreateUser(user: User) {
-  if (import.meta.env.DEV && import.meta.env.MODE === 'e2e') return;
-  const newsletterConfig = websiteConfig.newsletter;
-  if (
-    !user.email ||
-    !newsletterConfig?.enable ||
-    !newsletterConfig.autoSubscribeAfterSignUp
-  ) {
-    return;
-  }
-
-  try {
-    const subscribed = await subscribe(user.email);
-    if (!subscribed) {
-      logOperationalEvent.error(
-        `onCreateUser, user ${user.email} failed to subscribe`
-      );
-    } else {
-      logOperationalEvent.log(
-        `onCreateUser, user ${user.email} subscribed to newsletter`
-      );
-    }
-  } catch (error) {
-    logOperationalEvent.error(
-      'onCreateUser, newsletter subscription error:',
-      error
-    );
-  }
-}

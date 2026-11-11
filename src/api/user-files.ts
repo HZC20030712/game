@@ -94,21 +94,25 @@ export const uploadUserFile = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const { userId } = context;
     try {
-      const buffer = Buffer.from(await data.file.arrayBuffer());
       const requestOrigin = getBaseUrl();
       const publicFolder = isPublicFolder(data.folder);
 
-      // Public folders (avatars, product logos/og-images) are shared resources:
-      // no userId → stored directly under folder → no userFiles DB record.
-      // Private files get userId scoping and are tracked in userFiles.
-      const result = await uploadFile(buffer, data.file.name, data.file.type, {
-        folder: data.folder,
-        userId: publicFolder ? undefined : (userId ?? undefined),
-        requestOrigin,
-      });
+      // Public visibility does not remove ownership: avatars are tracked and
+      // get a userFiles ownership record just like private files.
+      const result = await uploadFile(
+        data.file,
+        data.file.name,
+        data.file.type,
+        {
+          folder: data.folder,
+          userId,
+          requestOrigin,
+        }
+      );
 
-      // Only user-scoped uploads produce metadata; record them in DB
-      if (!publicFolder && userId && result.metadata) {
+      try {
+        if (!result.metadata)
+          throw new Error('Missing upload ownership metadata');
         const db = getDb();
         const now = result.metadata.uploadedAt;
         await db.insert(userFiles).values({
@@ -121,9 +125,13 @@ export const uploadUserFile = createServerFn({ method: 'POST' })
           r2Key: result.metadata.r2Key,
           createdAt: now,
           updatedAt: now,
-          isPublic: data.isPublic ?? null,
+          isPublic: publicFolder || (data.isPublic ?? false),
           description: data.description ?? null,
         });
+      } catch (error) {
+        // Do not leave an untracked object after a failed ownership write.
+        await deleteFile(result.key);
+        throw error;
       }
 
       return result;

@@ -1,8 +1,9 @@
 import { auth } from '@/auth/auth';
 import { redirect } from '@tanstack/react-router';
 import { createMiddleware } from '@tanstack/react-start';
-import { getRequestHeaders } from '@tanstack/react-start/server';
+import { getRequestHeaders, getRequestUrl } from '@tanstack/react-start/server';
 import { Routes } from '@/lib/routes';
+import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
 import { websiteConfig } from '@/config/website';
 
 const ADMIN_ROLE = 'admin';
@@ -34,8 +35,12 @@ export const adminRouteMiddleware = createMiddleware().server(
     const headers = getRequestHeaders();
     const session = await auth.api.getSession({ headers });
 
+    const requestUrl = getRequestUrl();
+    const callbackUrl = getSafeAuthReturnUrl(
+      `${requestUrl.pathname}${requestUrl.search}`
+    );
     if (!session?.user) {
-      throw redirect({ to: Routes.Login });
+      throw redirect({ to: Routes.Login, search: { callbackUrl } });
     }
 
     const role = session.user.role;

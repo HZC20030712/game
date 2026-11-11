@@ -5,6 +5,72 @@ import {
   registerE2EUser,
 } from '../fixtures/auth';
 
+test('admin APIs reject guests and ordinary users through the Worker', async ({
+  page,
+  request,
+  browser,
+}) => {
+  const admin = await registerE2EUser(request, { role: 'admin' });
+  const ordinary = await registerE2EUser(request);
+  const outsider = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+  });
+  try {
+    await loginByForm(page, admin);
+    const listed = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('/_serverFn/')
+    );
+    await page.goto('/admin/users');
+    const listResponse = await listed;
+    expect(listResponse.status()).toBe(200);
+    const listRequest = listResponse.request();
+    const headers = await listRequest.allHeaders();
+    delete headers.cookie;
+    delete headers.authorization;
+    delete headers.host;
+    const origin = new URL(page.url()).origin;
+    const session = await (
+      await page.request.get('/api/auth/get-session')
+    ).json();
+
+    const guestList = await outsider.request.get(listRequest.url(), {
+      headers,
+    });
+    expect(guestList.status()).toBe(401);
+    expect(await guestList.json()).toMatchObject({ error: 'Unauthorized' });
+
+    const login = await outsider.request.post('/api/auth/sign-in/email', {
+      headers: { Origin: origin },
+      data: { email: ordinary.email, password: ordinary.password },
+    });
+    expect(login.status()).toBe(200);
+    const forbiddenList = await outsider.request.get(listRequest.url(), {
+      headers,
+    });
+    expect(forbiddenList.status()).toBe(403);
+    expect(await forbiddenList.json()).toMatchObject({ error: 'Forbidden' });
+    const ban = await outsider.request.post('/api/auth/admin/ban-user', {
+      headers: { Origin: origin },
+      data: { userId: session.user.id, banReason: 'Permission boundary test' },
+    });
+    expect(ban.status()).toBe(403);
+    // A fresh login proves the rejected mutation did not ban the target.
+    const unaffected = await outsider.request.post('/api/auth/sign-in/email', {
+      headers: { Origin: origin },
+      data: { email: admin.email, password: admin.password },
+    });
+    expect(unaffected.status()).toBe(200);
+    expect(
+      (await outsider.request.get(listRequest.url(), { headers })).status()
+    ).toBe(200);
+  } finally {
+    await outsider.close();
+    await cleanupE2EUsers(request);
+  }
+});
+
 test('admin search matches special characters literally', async ({
   page,
   request,

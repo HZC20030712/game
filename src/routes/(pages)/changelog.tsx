@@ -2,21 +2,16 @@ import { m } from '@/locale/paraglide/messages';
 import { ReleaseCard } from '@/components/changelog/release-card';
 import Container from '@/components/layout/container';
 import { websiteConfig } from '@/config/website';
-import { getChangelogReleases } from '@/lib/changelog';
-import { renderMarkdown } from '@/lib/markdown';
+import { getChangelog } from '@/api/content';
+import { getLocale } from '@/lib/locale';
 import { seo } from '@/lib/seo';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 
 export const Route = createFileRoute('/(pages)/changelog')({
-  loader: () => {
-    const releases = getChangelogReleases();
-    if (!releases?.length) throw notFound();
-    return Promise.all(
-      releases.map(async (release) => ({
-        release,
-        markdown: await renderMarkdown(release.content),
-      }))
-    );
+  loader: async () => {
+    const releases = await getChangelog({ data: { locale: getLocale() } });
+    if (!releases.length) throw notFound();
+    return releases;
   },
   head: () =>
     seo('/changelog', {
@@ -41,12 +36,8 @@ function ChangelogPage() {
         </div>
 
         <div className="mt-8 space-y-8">
-          {releases?.map(({ release, markdown }) => (
-            <ReleaseCard
-              key={release.slug}
-              release={release}
-              markdown={markdown}
-            />
+          {releases.map((release) => (
+            <ReleaseCard key={release.slug} release={release} />
           ))}
         </div>
       </div>

@@ -28,17 +28,17 @@ Values are read by Vite from `.env*` during `pnpm dev` / `pnpm build` and inline
 | **Payment** | | | |
 | `VITE_PAYMENT_PROVIDER` | Payment provider (`stripe`, `creem`, `waffo`, or `''`) | No | Default: `''` (payment disabled); set to one provider to enable |
 | **Payment (Stripe)** | | | |
-| `VITE_STRIPE_PRICE_PRO_MONTHLY` | Stripe Price ID (Pro monthly) | No | Required for pricing/checkout when using Stripe |
-| `VITE_STRIPE_PRICE_PRO_YEARLY` | Stripe Price ID (Pro yearly) | No | |
-| `VITE_STRIPE_PRICE_LIFETIME` | Stripe Price ID (Lifetime) | No | |
+| `VITE_STRIPE_PRICE_PRO_MONTHLY` | Stripe Price ID (Pro monthly) | When enabled | Required for pricing/checkout when using Stripe |
+| `VITE_STRIPE_PRICE_PRO_YEARLY` | Stripe Price ID (Pro yearly) | When enabled | |
+| `VITE_STRIPE_PRICE_LIFETIME` | Stripe Price ID (Lifetime) | When enabled | |
 | **Payment (Creem)** | | | |
-| `VITE_CREEM_PRODUCT_PRO_MONTHLY` | Creem Product ID (Pro monthly) | No | Required for pricing/checkout when using Creem |
-| `VITE_CREEM_PRODUCT_PRO_YEARLY` | Creem Product ID (Pro yearly) | No | |
-| `VITE_CREEM_PRODUCT_LIFETIME` | Creem Product ID (Lifetime) | No | |
+| `VITE_CREEM_PRODUCT_PRO_MONTHLY` | Creem Product ID (Pro monthly) | When enabled | Required for pricing/checkout when using Creem |
+| `VITE_CREEM_PRODUCT_PRO_YEARLY` | Creem Product ID (Pro yearly) | When enabled | |
+| `VITE_CREEM_PRODUCT_LIFETIME` | Creem Product ID (Lifetime) | When enabled | |
 | **Payment (Waffo Pancake)** | | | |
-| `VITE_WAFFO_PRODUCT_PRO_MONTHLY` | Waffo Product ID (Pro monthly) | No | Required for pricing/checkout when using Waffo |
-| `VITE_WAFFO_PRODUCT_PRO_YEARLY` | Waffo Product ID (Pro yearly) | No | |
-| `VITE_WAFFO_PRODUCT_LIFETIME` | Waffo Product ID (Lifetime) | No | |
+| `VITE_WAFFO_PRODUCT_PRO_MONTHLY` | Waffo Product ID (Pro monthly) | When enabled | Required for pricing/checkout when using Waffo |
+| `VITE_WAFFO_PRODUCT_PRO_YEARLY` | Waffo Product ID (Pro yearly) | When enabled | |
+| `VITE_WAFFO_PRODUCT_LIFETIME` | Waffo Product ID (Lifetime) | When enabled | |
 | **Analytics** | | | |
 | `VITE_GOOGLE_ANALYTICS_ID` | Google Analytics | No | |
 | `VITE_CLARITY_PROJECT_ID` | Microsoft Clarity | No | |
@@ -46,9 +46,51 @@ Values are read by Vite from `.env*` during `pnpm dev` / `pnpm build` and inline
 | `VITE_UMAMI_WEBSITE_ID` | Umami Analytics | No | |
 | `VITE_UMAMI_SCRIPT` | Umami script URL | No | |
 | **Chat & support** | | | |
-| `VITE_CRISP_WEBSITE_ID` | Crisp chat | No | When set, `CrispChat` loads the Crisp SDK after browser idle time |
+| `VITE_CRISP_WEBSITE_ID` | Crisp chat | No | In production only, `CrispChat` loads the SDK after browser idle time when set |
 
 Do **not** put `VITE_*` in Wrangler `vars` or `wrangler secret`—they are build-time only.
+
+### Payment configuration checks
+
+`pnpm build` validates the payment configuration before bundling, including in
+GitHub Actions. `src/config/payment.ts` contains the complete payment configuration:
+provider IDs, plans, prices, availability flags, and translated display getters.
+`src/config/website.ts` only initializes it with the client environment and locale
+helpers. Build validation uses the same factory without locale helpers, so it
+can run before translation modules are generated. Edit plan and price settings
+in `payment.ts` so the website and build validation use the same rules.
+
+Only the provider selected by `VITE_PAYMENT_PROVIDER` needs IDs. Every enabled
+price in an enabled, non-free plan must have a non-empty, non-whitespace ID.
+Disabled or removed plans, disabled prices, free plans, and unselected providers
+do not require IDs. With payments disabled (the default), no payment IDs are
+required. Development and E2E dev servers do not enforce this build check.
+
+The default plans offer Pro monthly, Pro yearly, and Lifetime. For Waffo, set
+these **GitHub Actions repository secrets** before deploying:
+
+- `VITE_PAYMENT_PROVIDER=waffo`
+- `VITE_WAFFO_PRODUCT_PRO_MONTHLY`
+- `VITE_WAFFO_PRODUCT_PRO_YEARLY`
+- `VITE_WAFFO_PRODUCT_LIFETIME`
+
+The deploy workflow forwards all three Waffo IDs to the build. Stripe and Creem
+use their respective three ID variables instead. An unset GitHub secret becomes
+an empty string; for a selected provider's enabled price, the build now fails
+instead of publishing a checkout with an empty product ID.
+
+`scripts/sync-github-secrets.ts` reads `.env.production`, adds any missing
+`VITE_*` / `CLOUDFLARE_*` entries to the workflow, and uploads non-empty values
+to GitHub. It cannot supply a variable absent from that file, and skips empty
+values without deleting an existing secret. Fill in the selected provider's
+IDs before running it, or configure those GitHub secrets manually.
+
+This build check does not validate payment API credentials. Set the selected
+provider's runtime secrets separately on the Worker: `WAFFO_MERCHANT_ID` and
+`WAFFO_PRIVATE_KEY` for Waffo; `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`
+for Stripe; `CREEM_API_KEY` and `CREEM_WEBHOOK_SECRET` for Creem. Never put
+private credentials in a `VITE_*` variable. GitHub secrets alone do not install
+runtime secrets on the Worker.
 
 Analytics components and the Crisp/client scripts only render when `import.meta.env.PROD` is true, so they stay inactive during `pnpm dev` even when their IDs are set.
 
@@ -99,6 +141,42 @@ Read at **Worker request time**. Used for secrets, API keys, and server-only con
 | `WAFFO_PRIVATE_KEY` | Waffo RSA private key | No | [Payment](./payment.md); server-only secret; never expose it client-side or prefix it with `VITE_` |
 | **AI** | | | |
 | `FAL_KEY` | fal.ai API key | No | [AI](../src/api/ai.ts); required for image generation/edit via fal.ai |
+
+### Runtime configuration diagnostics
+
+On the first application request in each Worker isolate, `src/server.ts` uses
+`src/env/runtime-config.ts` to check the actual runtime secrets and bindings.
+The check reports missing fields, unsupported providers, and known default auth
+secrets without printing configuration values. It runs once per isolate, not on
+every request; it does not run while Vite loads the build configuration.
+
+Only enabled modules and their selected provider are checked:
+
+- Auth: in production, require a non-empty, non-placeholder `BETTER_AUTH_SECRET`;
+  when Google login is enabled, require `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Mail: require `mail.fromEmail` and the selected Resend or Cloudflare credentials.
+- Newsletter: require only the selected Resend, Beehiiv, or MailCheap credentials.
+- Notifications: require only the selected Discord or Feishu webhook URL.
+- Payment: require only the selected Stripe, Creem, or Waffo runtime credentials.
+- Storage/cache: require `BUCKET` for enabled R2 and `CACHE` for enabled KV.
+- Database: require the application's `DB` binding.
+
+Empty and whitespace-only values count as missing. Shared credentials are checked
+for each enabled consumer: disabling Mail does not remove the Resend key requirement
+when Resend Newsletter is enabled. AI credentials and the optional browser-extension
+Google client ID are not promoted to whole-application requirements.
+
+These are **non-blocking diagnostics**, not a deployment gate or a remote credential
+validity test. Existing provider initialization and API checks still enforce their
+requirements when used. Notification delivery remains best effort, and missing KV
+continues to degrade to cache misses. This avoids making optional-service failures
+prevent unrelated pages or payments from working. Google configuration diagnostics
+do not introduce a new client-side capability endpoint or change the existing login
+button policy.
+
+Local `DEV && MODE === 'e2e'` skips this aggregate diagnostic because E2E substitutes
+mail and intentionally disables external services. Ordinary development still reports
+missing enabled-service configuration. Production mode does not use that exemption.
 
 ### Tooling-only variables
 

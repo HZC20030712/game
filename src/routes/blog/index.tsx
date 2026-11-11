@@ -3,7 +3,7 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import Container from '@/components/layout/container';
 import { BlogGrid } from '@/components/blog/blog-grid';
 import { BlogPagination } from '@/components/blog/blog-pagination';
-import { getPaginatedPosts } from '@/lib/blog';
+import { getBlogPage } from '@/api/content';
 import { websiteConfig } from '@/config/website';
 import { jsonLdScript, pageStructuredData } from '@/lib/structured-data';
 import { seo } from '@/lib/seo';
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/blog/')({
   }),
   loader: ({ location }) => {
     const page = Number(new URLSearchParams(location.search).get('page')) || 1;
-    return getPaginatedPosts(page);
+    return getBlogPage({ data: { page, locale: getLocale() } });
   },
   head: ({ loaderData }) => {
     const path = '/blog';
@@ -31,6 +31,7 @@ export const Route = createFileRoute('/blog/')({
     const metadata = seo(path, {
       title: `${m.blog_title()}${pageSuffix} | ${websiteConfig.metadata?.name}`,
       description: m.blog_description(),
+      search: currentPage > 1 ? `?page=${currentPage}` : undefined,
     });
     // Pass the current locale explicitly so canonical/prev/next are stable
     // across SSR + CSR regardless of any mid-render locale swap.
@@ -42,7 +43,7 @@ export const Route = createFileRoute('/blog/')({
     const paginationLinks: Array<{
       rel: string;
       href: string;
-    }> = [{ rel: 'canonical', href: canonicalHref }];
+    }> = [];
     if (currentPage > 1) {
       paginationLinks.push({
         rel: 'prev',
@@ -66,10 +67,7 @@ export const Route = createFileRoute('/blog/')({
     };
     return {
       ...metadata,
-      links: [
-        ...paginationLinks,
-        ...metadata.links.filter((link) => link.rel !== 'canonical'),
-      ],
+      links: [...metadata.links, ...paginationLinks],
       scripts: [
         ...pageStructuredData(path, {
           url: canonicalHref,

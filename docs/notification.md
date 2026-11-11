@@ -11,6 +11,7 @@ Sends a "new purchase" message to a chat webhook when a **lifetime (one-time) pa
 ```
 src/notification/
 ├── index.ts           # sendPaymentNotification, getNotificationProvider; providerRegistry
+├── constants.ts       # Shared notification request timeout
 ├── types.ts           # NotificationProviderName, SendPaymentNotificationParams, NotificationProvider
 └── provider/
     ├── discord.ts     # DiscordProvider (webhook embed)
@@ -34,7 +35,7 @@ Create the webhook in your Discord channel settings (Integrations → Webhooks) 
 
 ## Core API (`@/notification`)
 
-- **sendPaymentNotification({ sessionId, customerId, userName, amount })** → `Promise<void>`. Does nothing when `enable` is false.
+- **sendPaymentNotification({ sessionId, customerId, userName, amount })** → `Promise<void>`. Does nothing when `enable` is false. Delivery is best effort: configuration and delivery failures are logged and do not reject the payment handler. A resolved promise does not guarantee delivery.
 - **getNotificationProvider()** — lazily creates the configured provider (module-level singleton). Throws when no provider is configured.
 
 `SendPaymentNotificationParams`: `{ sessionId, customerId, userName, amount }` (amount in major currency units, e.g. dollars).
@@ -47,9 +48,17 @@ Create the webhook in your Discord channel settings (Integrations → Webhooks) 
 
 **Feishu** — POSTs a plain-text message (`msg_type: 'text'`) with the same fields.
 
-Both providers only log network failures; they never throw from `sendPaymentNotification`.
+Both providers abort requests after 10 seconds (`NOTIFICATION_TIMEOUT_MS`).
+Non-2xx responses, network errors, and timeouts produce a failure log without a
+success log. Feishu also requires a successful response code (`code: 0`, or
+`StatusCode: 0` for older bots), because it can reject messages with HTTP 200.
+Invalid Feishu response bodies are treated as failures.
 
-> **Caveat:** a provider's **constructor** throws when its webhook URL is missing, and `sendPaymentNotification` does not catch provider-construction errors. If notifications are enabled without the env var set, the exception reaches the calling payment webhook handler (Waffo wraps the call in try/catch; Stripe and Creem rely on their webhook error handling). Set the webhook URL whenever notifications are enabled.
+Provider constructors still throw when their webhook URL is missing, but the
+public `sendPaymentNotification` entry point catches initialization errors too.
+Notification failures do not roll back payment processing or trigger payment
+webhook retries. There is no notification queue, automatic retry, or delivery
+guarantee; a failed notification may be lost.
 
 ---
 

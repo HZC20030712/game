@@ -2,7 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { getBaseUrl } from '@/lib/urls';
 import { baseLocale, locales, localizeHref } from '@/lib/locale';
 
-const disallowedPaths = ['/auth', '/admin', '/settings', '/dashboard'];
+// Auth pages must remain crawlable so crawlers can read their noindex metadata.
+const disallowedPaths = ['/admin', '/settings', '/dashboard'];
 
 function getDisallowRules() {
   return disallowedPaths

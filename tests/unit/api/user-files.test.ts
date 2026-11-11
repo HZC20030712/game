@@ -239,7 +239,7 @@ describe('uploadUserFile', () => {
     });
 
     expect(mocks.uploadFile).toHaveBeenCalledWith(
-      expect.any(Buffer),
+      expect.any(File),
       'note.txt',
       'text/plain',
       expect.objectContaining({
@@ -255,30 +255,45 @@ describe('uploadUserFile', () => {
     expect(rows.rows[0]).toMatchObject({ id: 'x', user_id: 'user_a' });
   });
 
-  test('uploads to a public folder without user scoping or a DB row', async () => {
+  test('tracks public uploads with user ownership and a public DB row', async () => {
+    const file = new File(['x'], 'avatar.png', { type: 'image/png' });
+    const metadata = {
+      id: 'avatar',
+      userId: 'user_a',
+      filename: 'x.png',
+      originalName: 'avatar.png',
+      contentType: 'image/png',
+      size: 1,
+      r2Key: 'avatars/x.png',
+      uploadedAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
     mocks.uploadFile.mockResolvedValue({
       url: 'https://example.test/api/storage/file?key=avatars%2Fx.png',
       key: 'avatars/x.png',
+      metadata,
     });
 
     const result = await upload({
-      data: {
-        file: new File([Buffer.from('x')], 'avatar.png', { type: 'image/png' }),
-        folder: 'avatars',
-      },
+      data: { file, folder: 'avatars' },
       context: { userId: 'user_a' },
     });
 
     expect(mocks.uploadFile).toHaveBeenCalledWith(
-      expect.any(Buffer),
+      file,
       'avatar.png',
       'image/png',
-      expect.objectContaining({ folder: 'avatars', userId: undefined })
+      expect.objectContaining({ folder: 'avatars', userId: 'user_a' })
     );
-    expect(result.metadata).toBeUndefined();
-
-    const rows = await client.execute('SELECT id FROM user_files');
-    expect(rows.rows).toHaveLength(0);
+    expect(result.metadata).toEqual(metadata);
+    const rows = await client.execute(
+      'SELECT id, user_id, is_public FROM user_files'
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]).toMatchObject({
+      id: 'avatar',
+      user_id: 'user_a',
+      is_public: 1,
+    });
   });
 
   test('stores isPublic and description when provided', async () => {
@@ -346,7 +361,7 @@ describe('uploadUserFile', () => {
     });
 
     expect(mocks.uploadFile).toHaveBeenCalledWith(
-      expect.any(Buffer),
+      expect.any(File),
       'note.txt',
       'text/plain',
       expect.objectContaining({ folder: 'reports', userId: 'user_a' })

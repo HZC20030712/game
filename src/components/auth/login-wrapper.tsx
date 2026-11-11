@@ -7,7 +7,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Routes } from '@/lib/routes';
+import { DEFAULT_LOGIN_REDIRECT, Routes } from '@/lib/routes';
+import { getSafeAuthReturnUrl } from '@/lib/auth-return-url';
+import { getPathWithLocale } from '@/lib/urls';
 import { useRouter } from '@tanstack/react-router';
 import React, { useEffect, useState } from 'react';
 interface LoginWrapperProps {
@@ -28,6 +30,10 @@ export function LoginWrapper({
   callbackUrl,
 }: LoginWrapperProps) {
   const router = useRouter();
+  const safeCallbackUrl = getSafeAuthReturnUrl(
+    callbackUrl,
+    getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+  );
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -36,13 +42,13 @@ export function LoginWrapper({
   const handleRedirect = () => {
     router.navigate({
       to: Routes.Login,
-      search: callbackUrl ? { callbackUrl } : {},
+      search: { callbackUrl: safeCallbackUrl },
     });
   };
   const handleModalSuccess = () => {
     setOpen(false);
     if (callbackUrl) {
-      router.navigate({ to: callbackUrl });
+      void router.navigate({ href: safeCallbackUrl });
     }
   };
   if (!mounted) {
@@ -68,7 +74,7 @@ export function LoginWrapper({
             <DialogTitle>{m.auth_login_sign_in()}</DialogTitle>
           </DialogHeader>
           <LoginForm
-            callbackUrl={callbackUrl}
+            callbackUrl={safeCallbackUrl}
             onSuccess={handleModalSuccess}
             className="border-0 shadow-none"
           />

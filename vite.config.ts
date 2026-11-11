@@ -1,9 +1,9 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { paymentConfigValidation } from './src/config/payment-build.ts';
+import { visualizer } from 'rollup-plugin-visualizer';
 import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
-import viteTsConfigPaths from 'vite-tsconfig-paths';
-import { fileURLToPath, URL } from 'url';
 import tailwindcss from '@tailwindcss/vite';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import contentCollections from '@content-collections/vite';
@@ -17,12 +17,16 @@ const config = defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com', '.tanstarter.dev'],
   },
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+  environments: {
+    client: {
+      build: { manifest: true },
     },
   },
+  resolve: {
+    tsconfigPaths: true,
+  },
   plugins: [
+    paymentConfigValidation(),
     devtools({
       eventBusConfig: {
         port: 0,
@@ -43,10 +47,6 @@ const config = defineConfig({
       emitTsDeclarations: true,
       isServer: 'import.meta.env?.SSR === true',
     }),
-    // this is the plugin that enables path aliases
-    viteTsConfigPaths({
-      projects: ['./tsconfig.json'],
-    }),
     // https://tanstack.dev/start/latest/docs/framework/react/build-from-scratch
     tanstackStart({
       srcDirectory: 'src',
@@ -64,6 +64,17 @@ const config = defineConfig({
         name: 'ssr',
       },
     }),
+    process.env.ANALYZE === 'true' && {
+      ...(visualizer({
+        filename: '.output/analyze/client.html',
+        title: 'Client bundle analysis',
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      }) as Plugin),
+      apply: 'build',
+      applyToEnvironment: (environment) => environment.name === 'client',
+    },
   ],
 });
 

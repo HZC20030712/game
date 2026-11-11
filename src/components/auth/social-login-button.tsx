@@ -1,3 +1,8 @@
+import {
+  getAuthCallbackUrl,
+  getSafeAuthReturnUrl,
+} from '@/lib/auth-return-url';
+import { useLocation } from '@tanstack/react-router';
 import { m } from '@/locale/paraglide/messages';
 import { useState } from 'react';
 import { DividerWithText } from '@/components/auth/divider-with-text';
@@ -15,14 +20,11 @@ export function SocialLoginButton({
   callbackUrl: propCallbackUrl,
   showDivider = true,
 }: SocialLoginButtonProps) {
-  const paramCallbackUrl =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('callbackUrl')
-      : null;
-  const defaultCallbackUrl = getPathWithLocale(DEFAULT_LOGIN_REDIRECT);
-  const callbackUrl =
-    propCallbackUrl ??
-    (paramCallbackUrl ? paramCallbackUrl : defaultCallbackUrl);
+  const search = useLocation().search;
+  const callbackUrl = getSafeAuthReturnUrl(
+    propCallbackUrl ?? search.callbackUrl,
+    getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
+  );
   const [isLoading, setIsLoading] = useState<'google' | null>(null);
   if (!websiteConfig.auth?.enableGoogleLogin) {
     return null;
@@ -31,8 +33,11 @@ export function SocialLoginButton({
     await authClient.signIn.social(
       {
         provider,
-        callbackURL: callbackUrl,
-        errorCallbackURL: getPathWithLocale(Routes.AuthError),
+        callbackURL: getAuthCallbackUrl(callbackUrl, window.location.origin),
+        errorCallbackURL: new URL(
+          getPathWithLocale(Routes.AuthError),
+          window.location.origin
+        ).href,
       },
       {
         onRequest: () => setIsLoading(provider),

@@ -1,4 +1,6 @@
 import Stripe from 'stripe';
+import { createClient } from '@libsql/client';
+import { drizzle } from 'drizzle-orm/libsql';
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -202,6 +204,22 @@ async function dispatch(
 ) {
   const event = signedEvent(type, object);
   await provider.handleWebhookEvent(event.payload, event.signature);
+}
+
+async function createSubscriptionDatabase() {
+  const client = createClient({ url: ':memory:' });
+  await client.executeMultiple(`CREATE TABLE payment (
+    id TEXT PRIMARY KEY, price_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    customer_id TEXT NOT NULL, subscription_id TEXT, session_id TEXT,
+    invoice_id TEXT UNIQUE, type TEXT NOT NULL,
+    scene TEXT, interval TEXT, status TEXT NOT NULL, paid INTEGER NOT NULL,
+    period_start INTEGER, period_end INTEGER, cancel_at_period_end INTEGER,
+    trial_start INTEGER, trial_end INTEGER, created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  INSERT INTO payment (id,price_id,user_id,customer_id,subscription_id,invoice_id,type,status,paid,created_at,updated_at)
+  VALUES ('payment_test','price_month','user_test','cus_test','sub_test','in_test','subscription','active',0,1,1);`);
+  return { client, db: drizzle(client) };
 }
 
 describe('Stripe provider lifecycle', () => {
@@ -917,15 +935,13 @@ describe('Stripe provider lifecycle', () => {
   test('updates cancellation state and subscription status from webhook events', async () => {
     const provider = new StripeProvider();
     const update = configureUpdate();
-
-    await dispatch(
-      provider,
-      'customer.subscription.updated',
-      subscription({
-        status: 'past_due',
-        cancel_at_period_end: true,
-      })
+    configureSelect([paymentRecord()]);
+    const stripe = configureStripeClient(provider);
+    stripe.subscriptions.retrieve.mockResolvedValue(
+      subscription({ status: 'past_due', cancel_at_period_end: true })
     );
+
+    await dispatch(provider, 'customer.subscription.updated', subscription());
     expect(update.set).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'past_due',
@@ -947,12 +963,12 @@ describe('Stripe provider lifecycle', () => {
   test('persists a subscription price and billing period change', async () => {
     const provider = new StripeProvider();
     const update = configureUpdate();
+    configureSelect([paymentRecord()]);
+    const stripe = configureStripeClient(provider);
     const periodStart = 1_756_592_000;
     const periodEnd = 1_788_128_000;
 
-    await dispatch(
-      provider,
-      'customer.subscription.updated',
+    stripe.subscriptions.retrieve.mockResolvedValue(
       subscription({
         current_period_start: periodStart,
         current_period_end: periodEnd,
@@ -968,6 +984,7 @@ describe('Stripe provider lifecycle', () => {
         },
       })
     );
+    await dispatch(provider, 'customer.subscription.updated', subscription());
 
     expect(update.set).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -977,6 +994,195 @@ describe('Stripe provider lifecycle', () => {
         periodEnd: new Date(periodEnd * 1000),
       })
     );
+  });
+
+  test.each([
+    'customer.subscription.updated',
+    'invoice.paid',
+  ])('a delayed %s write cannot revive a concurrently canceled subscription', async (eventType) => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      let release!: (value: unknown) => void;
+      let fetched!: () => void;
+      const started = new Promise<void>((resolve) => {
+        fetched = resolve;
+      });
+      stripe.subscriptions.retrieve.mockImplementation(() => {
+        fetched();
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      });
+      const pending = dispatch(
+        provider,
+        eventType,
+        eventType === 'invoice.paid'
+          ? { id: 'in_test', subscription: 'sub_test', customer: 'cus_test' }
+          : subscription()
+      );
+      await started;
+      await dispatch(
+        provider,
+        'customer.subscription.deleted',
+        subscription({ status: 'canceled' })
+      );
+      release(subscription());
+      await expect(pending).rejects.toThrow('Failed to handle webhook event');
+      const row = (await client.execute('SELECT status,paid FROM payment'))
+        .rows[0];
+      expect(row.status).toBe('canceled');
+      expect(row.paid).toBe(0);
+      await dispatch(provider, 'customer.subscription.updated', subscription());
+      expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(1);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('a lost compare-and-swap fails the event so its redelivery refetches', async () => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      let release!: (value: unknown) => void;
+      let fetched!: () => void;
+      const started = new Promise<void>((resolve) => {
+        fetched = resolve;
+      });
+      const current = subscription({
+        status: 'past_due',
+        items: {
+          data: [{ price: { id: 'price_year' }, plan: { interval: 'year' } }],
+        },
+      });
+      stripe.subscriptions.retrieve
+        .mockImplementationOnce(() => {
+          fetched();
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        })
+        .mockResolvedValue(current);
+      const older = dispatch(
+        provider,
+        'customer.subscription.updated',
+        subscription()
+      );
+      await started;
+      await dispatch(provider, 'customer.subscription.updated', subscription());
+      release(subscription());
+      await expect(older).rejects.toThrow('Failed to handle webhook event');
+      await dispatch(provider, 'customer.subscription.updated', subscription());
+      const row = (
+        await client.execute(
+          'SELECT status,price_id,interval,updated_at FROM payment'
+        )
+      ).rows[0];
+      expect(row).toMatchObject({
+        status: 'past_due',
+        price_id: 'price_year',
+        interval: 'year',
+        updated_at: 1_800_000_000_001,
+      });
+      expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(3);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('retries a subscription event when current Stripe state is unavailable', async () => {
+    const provider = new StripeProvider();
+    const stripe = configureStripeClient(provider);
+    configureSelectSequence([[paymentRecord()]]);
+    stripe.subscriptions.retrieve.mockRejectedValue(
+      new Error('Provider temporarily unavailable')
+    );
+    await expect(
+      dispatch(provider, 'customer.subscription.updated', subscription())
+    ).rejects.toThrow('Failed to handle webhook event');
+    expect(dbMocks.update).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    false,
+    true,
+  ])('links a recovered lifetime invoice and revokes access on refund (already paid: %s)', async (alreadyPaid) => {
+    const client = createClient({ url: ':memory:' });
+    try {
+      await client.executeMultiple(`
+        CREATE TABLE payment (
+          id TEXT PRIMARY KEY, price_id TEXT NOT NULL, user_id TEXT NOT NULL,
+          customer_id TEXT NOT NULL, subscription_id TEXT, session_id TEXT,
+          invoice_id TEXT UNIQUE, type TEXT NOT NULL, scene TEXT, interval TEXT,
+          status TEXT NOT NULL, paid INTEGER NOT NULL, period_start INTEGER,
+          period_end INTEGER, cancel_at_period_end INTEGER, trial_start INTEGER,
+          trial_end INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        );
+        INSERT INTO payment (id,price_id,user_id,customer_id,session_id,type,scene,status,paid,created_at,updated_at)
+        VALUES ('payment_test','price_lifetime','user_test','cus_test','cs_lifetime','one_time','lifetime','completed',${alreadyPaid ? 1 : 0},1,1);
+      `);
+      const db = drizzle(client);
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      stripe.checkout.sessions.list.mockResolvedValue({
+        data: [
+          {
+            id: 'cs_lifetime',
+            customer: 'cus_test',
+            invoice: 'in_recovered',
+            metadata: { userId: 'user_test', priceId: 'price_lifetime' },
+          },
+        ],
+      });
+      stripe.checkout.sessions.retrieve.mockResolvedValue({
+        id: 'cs_lifetime',
+        metadata: {},
+      });
+      const invoice = {
+        id: 'in_recovered',
+        customer: 'cus_test',
+        payment_intent: 'pi_recovered',
+        subscription: null,
+        amount_paid: 19900,
+      };
+      await dispatch(provider, 'invoice.paid', invoice);
+      let row = (
+        await client.execute('SELECT invoice_id,paid,status FROM payment')
+      ).rows[0];
+      expect(row).toMatchObject({
+        invoice_id: 'in_recovered',
+        paid: 1,
+        status: 'completed',
+      });
+      await dispatch(provider, 'charge.refunded', {
+        id: 'ch_recovered',
+        customer: 'cus_test',
+        invoice: 'in_recovered',
+        refunded: true,
+      });
+      await dispatch(provider, 'invoice.paid', invoice);
+      row = (await client.execute('SELECT invoice_id,paid,status FROM payment'))
+        .rows[0];
+      expect(row).toMatchObject({
+        invoice_id: 'in_recovered',
+        paid: 0,
+        status: 'canceled',
+      });
+      expect(providerMocks.sendPaymentNotification).toHaveBeenCalledTimes(
+        alreadyPaid ? 0 : 1
+      );
+    } finally {
+      client.close();
+    }
   });
 
   test('revokes a lifetime payment after a full charge refund', async () => {
@@ -1072,5 +1278,100 @@ describe('Stripe provider lifecycle', () => {
     expect(query.sql).toContain('"payment"."status" = ?');
     expect(query.params).toContain('completed');
     expect(providerMocks.sendPaymentNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('Stripe subscription events without a local payment row', () => {
+  test.each([
+    'customer.subscription.updated',
+    'customer.subscription.deleted',
+  ])('acknowledges %s without retrying or reading Stripe', async (eventType) => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      await client.execute('DELETE FROM payment');
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      await expect(
+        dispatch(provider, eventType, subscription({ metadata: {} }))
+      ).resolves.toBeUndefined();
+      expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+      expect((await client.execute('SELECT * FROM payment')).rows).toHaveLength(
+        0
+      );
+    } finally {
+      client.close();
+    }
+  });
+
+  test('a deletion before checkout completion still yields a canceled row', async () => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      await client.execute('DELETE FROM payment');
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      dbMocks.insert.mockImplementation(db.insert.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      await dispatch(
+        provider,
+        'customer.subscription.deleted',
+        subscription({ status: 'canceled' })
+      );
+      stripe.subscriptions.retrieve.mockResolvedValue(
+        subscription({ status: 'canceled' })
+      );
+      await dispatch(provider, 'checkout.session.completed', {
+        id: 'cs_test',
+        object: 'checkout.session',
+        customer: 'cus_test',
+        subscription: 'sub_test',
+        invoice: 'in_test',
+        metadata: { userId: 'user_test', priceId: 'price_month' },
+        mode: 'subscription',
+      });
+      const rows = await client.execute(
+        "SELECT status FROM payment WHERE subscription_id = 'sub_test'"
+      );
+      expect(rows.rows.map((row) => row.status)).toEqual(['canceled']);
+    } finally {
+      client.close();
+    }
+  });
+});
+
+describe('invoice.paid for a locally canceled subscription', () => {
+  test.each([
+    [null, 0, 'in_late', 1],
+    ['in_test', 0, 'in_test', 0],
+  ])('with invoice %s keeps canceled status and records evidence', async (existingInvoice, paid, expectedInvoice, expectedPaid) => {
+    const { client, db } = await createSubscriptionDatabase();
+    try {
+      await client.execute({
+        sql: "UPDATE payment SET status='canceled', invoice_id=?, paid=?",
+        args: [existingInvoice, paid],
+      });
+      dbMocks.select.mockImplementation(db.select.bind(db));
+      dbMocks.update.mockImplementation(db.update.bind(db));
+      const provider = new StripeProvider();
+      const stripe = configureStripeClient(provider);
+      await dispatch(provider, 'invoice.paid', {
+        id: 'in_late',
+        subscription: 'sub_test',
+        customer: 'cus_test',
+      });
+      const row = (
+        await client.execute('SELECT status, paid, invoice_id FROM payment')
+      ).rows[0];
+      expect(row).toMatchObject({
+        status: 'canceled',
+        paid: expectedPaid,
+        invoice_id: expectedInvoice,
+      });
+      expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    } finally {
+      client.close();
+    }
   });
 });

@@ -1,7 +1,11 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createCheckout: vi.fn(),
+  query: vi.fn(),
+  select: vi.fn(),
+  limit: vi.fn(),
   verifyWebhook: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
@@ -13,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@waffo/pancake-ts', () => ({
   WaffoPancake: class {
+    graphql = { query: mocks.query };
     checkout = {
       authenticated: {
         create: mocks.createCheckout,
@@ -52,6 +57,7 @@ vi.mock('@waffo/pancake-ts', () => ({
 
 vi.mock('@/db', () => ({
   getDb: () => ({
+    select: mocks.select,
     insert: mocks.insert,
     update: mocks.update,
   }),
@@ -71,7 +77,9 @@ vi.mock('@/lib/price-plan', () => ({
   })),
 }));
 
+import { findPriceInPlan } from '@/lib/price-plan';
 import { WaffoProvider } from '@/payment/provider/waffo';
+import { sendPaymentNotification } from '@/notification';
 
 describe('Waffo provider boundary', () => {
   beforeEach(() => {
@@ -86,6 +94,30 @@ describe('Waffo provider boundary', () => {
     mocks.set.mockReset();
     mocks.where.mockReset();
     mocks.returning.mockReset();
+    mocks.select.mockReturnValue({
+      from: () => ({ where: () => ({ limit: mocks.limit }) }),
+    });
+    mocks.limit.mockResolvedValue([
+      {
+        id: 'payment_123',
+        status: 'active',
+        paid: true,
+        updatedAt: new Date(1),
+      },
+    ]);
+    mocks.query.mockImplementation(async ({ variables }) => ({
+      data: {
+        subscriptionOrder: {
+          id: variables.id,
+          status: 'active',
+          billingPeriod: 'monthly',
+          currentPeriodStart: '2026-10-08',
+          currentPeriodEnd: '2026-11-08',
+          subscriptionProduct: { id: 'PROD_monthly' },
+          payments: [],
+        },
+      },
+    }));
     mocks.insert.mockReturnValue({ values: mocks.values });
     mocks.update.mockReturnValue({ set: mocks.set });
     mocks.set.mockReturnValue({ where: mocks.where });
@@ -134,6 +166,28 @@ describe('Waffo provider boundary', () => {
       productId: 'PROD_monthly',
       successUrl: 'https://example.com/settings/billing',
     });
+  });
+
+  test('shows the Waffo promotion code field when the price allows it', async () => {
+    vi.mocked(findPriceInPlan).mockReturnValueOnce({
+      type: 'subscription',
+      priceId: 'PROD_monthly',
+      amount: 990,
+      currency: 'USD',
+      allowPromotionCode: true,
+    } as ReturnType<typeof findPriceInPlan>);
+    const provider = new WaffoProvider();
+
+    await provider.createCheckout({
+      planId: 'pro',
+      priceId: 'PROD_monthly',
+      customerEmail: 'buyer@example.com',
+      metadata: { userId: 'user_123' },
+    });
+
+    expect(mocks.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ allowPromotionCodes: true })
+    );
   });
 
   test('maps the site locale and resolved theme to the Waffo checkout', async () => {
@@ -218,6 +272,19 @@ describe('Waffo provider boundary', () => {
   });
 
   test('updates an existing subscription when Waffo reports cancellation at period end', async () => {
+    mocks.query.mockResolvedValue({
+      data: {
+        subscriptionOrder: {
+          id: 'ORD_subscription',
+          status: 'canceling',
+          billingPeriod: 'monthly',
+          currentPeriodStart: '2026-08-01',
+          currentPeriodEnd: '2026-09-01',
+          subscriptionProduct: { id: 'PROD_monthly' },
+          payments: [],
+        },
+      },
+    });
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_canceling',
       eventId: 'EVT_canceling',
@@ -330,9 +397,7 @@ describe('Waffo provider boundary', () => {
         currentPeriodEnd: '2026-11-08',
       },
     });
-    mocks.returning
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'payment_123' }]);
+    mocks.limit.mockResolvedValueOnce([]);
     const provider = new WaffoProvider();
 
     await expect(
@@ -348,7 +413,7 @@ describe('Waffo provider boundary', () => {
       )
     ).resolves.toBeUndefined();
 
-    expect(mocks.returning).toHaveBeenCalledTimes(2);
+    expect(mocks.returning).toHaveBeenCalledTimes(1);
   });
 
   test('restores lifecycle state on subscription.recovered', async () => {
@@ -411,7 +476,7 @@ describe('Waffo provider boundary', () => {
     );
 
     expect(mocks.set).toHaveBeenCalledWith(
-      expect.objectContaining({ paid: false, updatedAt: expect.any(Date) })
+      expect.objectContaining({ paid: false })
     );
   });
 
@@ -462,7 +527,20 @@ describe('Waffo provider boundary', () => {
     );
   });
 
-  test('syncs priceId and interval on subscription.plan_changed', async () => {
+  test('syncs current priceId and interval on subscription.plan_changed', async () => {
+    mocks.query.mockResolvedValue({
+      data: {
+        subscriptionOrder: {
+          id: 'ORD_sub_1',
+          status: 'active',
+          billingPeriod: 'yearly',
+          currentPeriodStart: '2026-10-08',
+          currentPeriodEnd: '2027-10-08',
+          subscriptionProduct: { id: 'PROD_yearly' },
+          payments: [],
+        },
+      },
+    });
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_updated',
       eventId: 'EVT_updated',
@@ -478,7 +556,7 @@ describe('Waffo provider boundary', () => {
         orderStatus: 'active',
         billingPeriod: 'yearly',
         orderMetadata: { priceId: 'PROD_monthly' },
-        productMetadata: { priceId: 'PROD_yearly' },
+        productMetadata: { priceId: 'PROD_obsolete' },
       },
     });
 
@@ -489,8 +567,7 @@ describe('Waffo provider boundary', () => {
 
     expect(mocks.set).toHaveBeenCalledWith(
       expect.objectContaining({
-        // Waffo keeps the original checkout metadata on the order, so the
-        // current product metadata must win after a plan change.
+        // Both event metadata fields may be obsolete. Use the queried product.
         priceId: 'PROD_yearly',
         interval: 'year',
         status: 'active',
@@ -559,7 +636,7 @@ describe('Waffo provider boundary', () => {
     );
   });
 
-  test('ignores subscription events that are missing userId or priceId', async () => {
+  test('retries subscription activation missing its user identity', async () => {
     mocks.verifyWebhook.mockReturnValue({
       id: 'delivery_missing',
       eventId: 'EVT_missing',
@@ -577,45 +654,84 @@ describe('Waffo provider boundary', () => {
       },
     });
 
-    await new WaffoProvider().handleWebhookEvent(
-      '{"eventType":"subscription.activated"}',
-      'signed'
-    );
+    await expect(
+      new WaffoProvider().handleWebhookEvent(
+        '{"eventType":"subscription.activated"}',
+        'signed'
+      )
+    ).rejects.toThrow('Failed to handle Waffo webhook event');
 
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  test('swallows duplicate one-time payment (unique violation) on webhook replay', async () => {
-    mocks.verifyWebhook.mockReturnValue({
-      id: 'delivery_dup',
-      eventId: 'PAY_dup',
-      eventType: 'order.completed',
-      mode: 'test',
-      data: {
-        orderId: 'ORD_dup',
-        buyerEmail: 'buyer@example.com',
-        currency: 'USD',
-        amount: '19.00',
-        taxAmount: '0.00',
-        productName: 'Pro Monthly',
-        paymentId: 'PAY_dup',
-        orderMetadata: {
-          planId: 'pro',
-          priceId: 'PROD_monthly',
-          userId: 'user_123',
+  describe.each([
+    'order.completed',
+    'subscription.activated',
+  ])('%s replay', (eventType) => {
+    beforeEach(() => {
+      mocks.verifyWebhook.mockReturnValue({
+        id: 'delivery_dup',
+        eventId: 'PAY_dup',
+        eventType,
+        mode: 'test',
+        data: {
+          orderId: 'ORD_dup',
+          buyerEmail: 'buyer@example.com',
+          currency: 'USD',
+          amount: '19.00',
+          taxAmount: '0.00',
+          productName: 'Pro Monthly',
+          paymentId: 'PAY_dup',
+          orderMetadata: {
+            planId: 'pro',
+            priceId: 'PROD_monthly',
+            userId: 'user_123',
+          },
         },
-      },
+      });
     });
-    mocks.values.mockRejectedValueOnce(
-      new Error('D1_ERROR: UNIQUE constraint failed: payment.id')
-    );
 
-    await expect(
-      new WaffoProvider().handleWebhookEvent(
-        '{"eventType":"order.completed"}',
+    async function dispatchEvent() {
+      await new WaffoProvider().handleWebhookEvent(
+        JSON.stringify({ eventType }),
         'signed'
-      )
-    ).resolves.toBeUndefined();
+      );
+    }
+
+    test.each([
+      false,
+      true,
+    ])('acknowledges duplicate insert (wrapped: %s)', async (wrapped) => {
+      const cause = new Error('D1_ERROR: UNIQUE constraint failed: payment.id');
+      mocks.values.mockRejectedValueOnce(
+        wrapped
+          ? new DrizzleQueryError('insert into payment ...', [], cause)
+          : cause
+      );
+
+      await expect(dispatchEvent()).resolves.toBeUndefined();
+      expect(mocks.values).toHaveBeenCalledOnce();
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      'D1_ERROR: FOREIGN KEY constraint failed',
+      'D1_ERROR: database is locked during unique lookup',
+    ])('retries a wrapped database error: %s', async (message) => {
+      mocks.values.mockRejectedValueOnce(
+        new DrizzleQueryError('insert into payment ...', [], new Error(message))
+      );
+
+      await expect(dispatchEvent()).rejects.toThrow(
+        'Failed to handle Waffo webhook event'
+      );
+      expect(sendPaymentNotification).not.toHaveBeenCalled();
+      await expect(dispatchEvent()).resolves.toBeUndefined();
+      expect(mocks.values).toHaveBeenCalledTimes(2);
+      expect(sendPaymentNotification).toHaveBeenCalledTimes(
+        eventType === 'order.completed' ? 1 : 0
+      );
+    });
   });
 
   test('returns the shared hosted portal URL for createCustomerPortal', async () => {

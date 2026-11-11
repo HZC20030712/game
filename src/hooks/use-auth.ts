@@ -1,22 +1,27 @@
+import { privateQueryKey } from '@/auth/private-query-cache';
+import { usePrivateSession } from '@/hooks/use-private-user';
 import { authClient } from '@/auth/client';
 import { useQuery } from '@tanstack/react-query';
 
 export const userAccountsKeys = {
-  all: ['userAccounts'] as const,
-  list: (userId: string) => [...userAccountsKeys.all, 'list', userId] as const,
+  list: (userId: string | undefined) => privateQueryKey(userId, 'userAccounts'),
 };
 
-export function useUserAccounts(userId: string | undefined) {
+export function useUserAccounts(requestedUserId: string | undefined) {
+  const { userId: currentUserId, isReady } = usePrivateSession();
+  const userId = currentUserId === requestedUserId ? currentUserId : undefined;
   return useQuery({
     queryKey: userAccountsKeys.list(userId ?? ''),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!userId) throw new Error('User ID is required');
-      const accounts = await authClient.listAccounts();
+      const accounts = await authClient.listAccounts({
+        fetchOptions: { signal },
+      });
       if ('data' in accounts && Array.isArray(accounts.data))
         return accounts.data;
       throw new Error('Failed to fetch user accounts');
     },
-    enabled: !!userId,
+    enabled: isReady && !!userId,
   });
 }
 

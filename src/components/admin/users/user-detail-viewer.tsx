@@ -206,7 +206,15 @@ export function UserDetailViewer({ user }: UserDetailViewerProps) {
             </div>
           </div>
           <Separator />
-          {error && <div className="text-sm text-destructive">{error}</div>}
+          {error && (
+            <div
+              role="alert"
+              data-testid="admin-user-mutation-error"
+              className="text-sm text-destructive"
+            >
+              {error}
+            </div>
+          )}
           {user.banned ? (
             <div className="grid gap-4">
               {user.banReason && (
@@ -272,6 +280,7 @@ export function UserDetailViewer({ user }: UserDetailViewerProps) {
           {user.banned ? (
             <Button
               variant="destructive"
+              data-testid="admin-user-unban"
               onClick={handleUnban}
               disabled={unbanUserMutation.isPending}
             >
@@ -283,6 +292,7 @@ export function UserDetailViewer({ user }: UserDetailViewerProps) {
           ) : (
             <Button
               variant="destructive"
+              data-testid="admin-user-ban"
               onClick={handleBan}
               disabled={banUserMutation.isPending || !banReason?.trim()}
             >

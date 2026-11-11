@@ -1,3 +1,6 @@
+import { env } from 'cloudflare:workers';
+import { createRuntimeConfigReporter } from '@/env/runtime-config';
+import { withResponseSecurityHeaders } from '@/lib/response-headers';
 // DO NOT DELETE THIS FILE!!!
 // This file is a good smoke test to make sure the custom server entry is working
 import { logOperationalEvent } from '@/lib/observability';
@@ -5,6 +8,12 @@ import handler from '@tanstack/react-start/server-entry';
 import { localeMiddleware } from '@/locale/middleware';
 import { getUnavailableContentRedirect } from '@/lib/content-links';
 import { serverEnv } from '@/env/server';
+import { websiteConfig } from '@/config/website';
+import {
+  MULTIPART_OVERHEAD_BYTES,
+  withRequestBodyLimit,
+} from '@/lib/request-body';
+import { DEFAULT_MAX_FILE_SIZE } from '@/storage/constants';
 import {
   getTrustedExtensionOrigins,
   getTrustedOrigins,
@@ -39,8 +48,18 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
+const reportRuntimeConfig = createRuntimeConfigReporter((issues) => {
+  logOperationalEvent.warn('Runtime configuration issues:', issues);
+});
+
 export default {
   async fetch(request: Request) {
+    // Local E2E intentionally substitutes mail and disables external services.
+    if (!(import.meta.env.DEV && import.meta.env.MODE === 'e2e')) {
+      reportRuntimeConfig(websiteConfig, process.env, env, {
+        production: import.meta.env.PROD,
+      });
+    }
     const origin = request.headers.get('Origin');
 
     // Preflight from the extension: answer directly, don't hit the app handler.
@@ -48,7 +67,9 @@ export default {
       isTrustedExtensionOrigin(origin, trustedExtensionOrigins) &&
       request.method === 'OPTIONS'
     ) {
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      return withResponseSecurityHeaders(
+        new Response(null, { status: 204, headers: corsHeaders(origin) })
+      );
     }
 
     if (request.method === 'GET' || request.method === 'HEAD') {
@@ -56,31 +77,38 @@ export default {
       const target = getUnavailableContentRedirect(url.pathname);
       if (target) {
         url.pathname = target;
-        return Response.redirect(url, 308);
+        return withResponseSecurityHeaders(Response.redirect(url, 308));
       }
     }
 
-    const response = await localeMiddleware(request, () =>
-      handler.fetch(request, {
-        context: {
-          fromFetch: true,
-        },
-      })
-    );
+    const resolve = (boundedRequest: Request) =>
+      localeMiddleware(boundedRequest, () =>
+        handler.fetch(boundedRequest, {
+          context: {
+            fromFetch: true,
+          },
+        })
+      );
+    const multipart =
+      request.headers
+        .get('content-type')
+        ?.split(';')[0]
+        .trim()
+        .toLowerCase() === 'multipart/form-data';
+    const response = multipart
+      ? await withRequestBodyLimit(
+          request,
+          (websiteConfig.storage?.maxFileSize ?? DEFAULT_MAX_FILE_SIZE) +
+            MULTIPART_OVERHEAD_BYTES,
+          resolve
+        )
+      : await resolve(request);
 
-    // Add CORS headers to extension responses (clone so headers stay mutable).
+    // Extension responses get CORS headers in the same single header copy.
     if (isTrustedExtensionOrigin(origin, trustedExtensionOrigins)) {
-      const headers = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders(origin))) {
-        headers.set(key, value);
-      }
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
+      return withResponseSecurityHeaders(response, corsHeaders(origin));
     }
 
-    return response;
+    return withResponseSecurityHeaders(response);
   },
 };

@@ -327,17 +327,16 @@ export class R2Provider implements StorageProvider {
     const limit = Math.min(options?.limit ?? 50, 100);
     const listResult = await bucket.list({
       prefix,
-      limit: limit + 1,
+      limit,
       cursor: options?.cursor,
     });
 
     const objects = listResult.objects ?? [];
     const hasMore = listResult.truncated ?? false;
     const nextCursor = listResult.cursor;
-    const slice = hasMore ? objects.slice(0, limit) : objects;
 
     return {
-      objects: slice.map((o) => ({
+      objects: objects.map((o) => ({
         key: o.key,
         size: o.size ?? 0,
         uploaded: o.uploaded ?? new Date(0),

@@ -1,5 +1,11 @@
 import { websiteConfig } from '@/config/website';
-import type { Price, PricePlan } from '@/payment/types';
+import type {
+  PaymentType,
+  PlanInterval,
+  Price,
+  PricePlan,
+} from '@/payment/types';
+import { PaymentTypes } from '@/payment/types';
 
 /**
  * Get price plans from website config
@@ -47,4 +53,22 @@ export function findPriceInPlan(
   const plan = findPlanByPlanId(planId);
   if (!plan) return undefined;
   return plan.prices.find((p) => p.priceId === priceId);
+}
+
+/** Select a price for a new purchase, retaining historical lookup helpers. */
+export function getPriceForPlan(
+  plan: PricePlan,
+  interval?: PlanInterval,
+  paymentType?: PaymentType
+): Price | undefined {
+  if (plan.isFree || plan.disabled) return undefined;
+  return plan.prices.find((price) => {
+    if (price.disabled) return false;
+    if (paymentType === PaymentTypes.ONE_TIME) {
+      return price.type === PaymentTypes.ONE_TIME;
+    }
+    return (
+      price.type === PaymentTypes.SUBSCRIPTION && price.interval === interval
+    );
+  });
 }

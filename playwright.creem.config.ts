@@ -16,6 +16,10 @@ export default defineConfig({
     baseURL,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
+    launchOptions:
+      process.env.CREEM_E2E_DIRECT_NETWORK === 'true'
+        ? { args: ['--no-proxy-server'] }
+        : undefined,
   },
   webServer: {
     command: [

@@ -1,3 +1,4 @@
+import { QueryError } from '@/components/shared/query-error';
 import { UsersTable } from '@/components/admin/users/users-table';
 import { useUsers } from '@/hooks/use-users';
 import type { ColumnFiltersState, SortingState } from '@tanstack/react-table';
@@ -55,7 +56,7 @@ export function AdminUsersContent() {
     [clientFilters]
   );
 
-  const { data, isLoading } = useUsers(
+  const { data, isLoading, isError, error, isFetching, refetch } = useUsers(
     page,
     size,
     search,
@@ -95,6 +96,16 @@ export function AdminUsersContent() {
       sorting={effectiveSort}
       filters={serverFilters}
       loading={isLoading}
+      error={
+        isError ? (
+          <QueryError
+            error={error}
+            hasData={data !== undefined}
+            retry={() => void refetch()}
+            retrying={isFetching}
+          />
+        ) : undefined
+      }
       onSearch={(newSearch) => setQueryStates({ search: newSearch, page: 0 })}
       onPageChange={(newPage) => setQueryStates({ page: newPage })}
       onPageSizeChange={(newSize) => setQueryStates({ size: newSize, page: 0 })}

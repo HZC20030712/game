@@ -66,7 +66,7 @@ src/storage/
 
 ## Keys, folders, and visibility
 
-- **Public folders** (`PUBLIC_FOLDERS` in `utils.ts`, currently `['avatars']`): shared resources with no user scoping and no DB record. Key: `avatars/<uuid>-<filename>`.
+- **Public folders** (`PUBLIC_FOLDERS` in `utils.ts`, currently `['avatars']`): new application uploads are public but user-scoped, with ownership recorded in `user_files`. Key: `avatars/<userId>/<uuid>-<filename>`. Historical untracked keys remain readable for compatibility.
 - **Private files**: scoped by user and recorded in the `user_files` table. Key: `<userFilesFolder>/<userId>/<uuid>-<filename>`, or `<folder>/<userId>/<uuid>-<filename>` when a non-public folder is passed.
 - **Sanitization**:
   - `sanitizeFolder` splits on `/`, drops empty, `.`, and `..` segments, and replaces characters outside `[a-zA-Z0-9._-]` with `-`. It applies to both `userFilesFolder` and per-upload folders.
@@ -76,12 +76,39 @@ To add another public folder (e.g. product images), add its prefix to `PUBLIC_FO
 
 ## Upload validation
 
+Before TanStack Start parses multipart form data, the Worker counts actual request
+bytes as they are read. The total body limit is `storage.maxFileSize` (default
+10 MiB) plus 64 KiB for multipart boundaries, fields and server-function context.
+A declared oversized Content-Length is rejected without reading; missing or
+understated lengths still cannot bypass the streamed byte count. Exceeding the
+limit cancels reading and returns HTTP 413 before the upload handler runs.
+
+The parser still materializes a bounded FormData body; this is not direct
+streaming from the client to R2. The upload handler passes the resulting File to
+the storage provider without an additional arrayBuffer/Buffer copy. The provider
+continues to enforce the exact per-file limit before writing to R2.
+
 `R2Provider.uploadFile` rejects an upload when:
 
 - the size exceeds `maxFileSize` (`FILE_TOO_LARGE`);
 - `allowedTypes` is non-empty and the extension is not listed (`INVALID_FILE_TYPE`);
 - the declared content type is a known MIME type whose extensions don't match the filename (`CONTENT_TYPE_MISMATCH`), e.g. `text/plain` with `.jpg`;
 - the content type is `text/html`, `application/javascript`, `text/javascript`, `application/x-httpd-php`, or `application/xhtml+xml` (`DANGEROUS_CONTENT_TYPE`). This check runs regardless of the filename, so an extensionless upload cannot bypass it.
+
+## File ownership
+
+The authenticated upload handler records every upload, public avatars included,
+in `user_files` with its owner. Only the owner can delete a file, and the row is
+removed only after R2 deletion succeeds. Uploading an avatar invalidates the
+Files query so the new file appears there.
+
+There are no per-user file-count or total-byte quotas; only the per-file
+`maxFileSize` limit applies. See
+[Implementation decisions](./others/implementation-decisions.md).
+
+Historical public objects without owner rows are not listed in Files. Backfill
+only verified ownership; an editable avatar URL is not evidence. Custom features
+using low-level storage calls must also persist ownership.
 
 ## Core API (server, `@/storage`)
 
@@ -98,12 +125,12 @@ To add another public folder (e.g. product images), add its prefix to `PUBLIC_FO
 All use `authApiMiddleware`.
 
 - **uploadUserFile** — accepts `FormData` (`file`, optional `folder`, `isPublic`, `description`).
-  - Public folder: uploads without user scoping and writes no DB record.
-  - Otherwise: uploads under the user's folder and inserts a `userFiles` row.
+  - All uploads are user-scoped and insert a `userFiles` ownership row. Public-folder uploads set `isPublic = true`; other uploads use the requested visibility.
+  - If the ownership insert fails, the handler attempts to remove the uploaded R2 object.
   - Storage errors are rethrown as `Error(message)`; other failures become a generic upload error.
-  - Uses `Buffer.from`, which relies on the `nodejs_compat` compatibility flag in `wrangler.jsonc`.
+  - Passes the parsed `File` directly to the provider, avoiding an extra full-file buffer allocation.
 - **listUserFiles** — `{ pageIndex, pageSize ≤ 100 }`; pages through the user's `userFiles` rows (newest first) and returns `{ items, total }`.
-- **deleteUserFile** — `{ id }`; looks up the user's `userFiles` row, deletes the R2 object, then deletes the row. Avatars have no row, so they cannot be deleted this way.
+- **deleteUserFile** — `{ id }`; looks up the user's `userFiles` row, deletes the R2 object, then deletes the row. New avatars also have ownership rows and can be deleted this way; historical untracked avatars cannot.
 
 ## Client hooks (`src/hooks/use-user-files.ts`)
 
@@ -138,9 +165,10 @@ Response headers:
 
 ## Database
 
-Private file metadata lives in the `user_files` table (`src/db/app.schema.ts`): `id`, `userId` (cascade delete), `filename`, `originalName`, `contentType`, `size`, `r2Key`, `isPublic`, `description`, `createdAt`, `updatedAt`. Avatar URLs are stored in `user.image` (Better Auth) and have no `user_files` row. See [DB](./db.md).
+User upload metadata lives in the `user_files` table (`src/db/app.schema.ts`): `id`, `userId` (cascade delete), `filename`, `originalName`, `contentType`, `size`, `r2Key`, `isPublic`, `description`, `createdAt`, `updatedAt`. New avatars have ownership rows with `isPublic = true`; their display URLs are also stored in `user.image` (Better Auth). The editable image URL is never proof of ownership. See [DB](./db.md).
 
 ## Notes
 
 - The R2 bucket is provided by the Worker binding only; no S3-style credentials or endpoint are used.
-- Deleting a user cascades their `user_files` rows but does not delete the R2 objects.
+- Historical public objects without ownership records need a verified inventory before removal. Deleted origin objects may still have cached public copies.
+- Low-level `@/storage` calls return metadata but do not persist ownership. Application features should use the authenticated server functions or provide equivalent lifecycle handling.

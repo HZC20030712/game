@@ -48,6 +48,14 @@ export const createCheckoutSession = createServerFn({ method: 'POST' })
     const normalizedSuccessUrl = normalizePaymentReturnUrl(successUrl);
     const normalizedCancelUrl = normalizePaymentReturnUrl(cancelUrl);
     const locale = getLocale();
+    const plan = findPlanByPriceId(priceId);
+    if (!plan || plan.id !== planId) {
+      throw new Error('Price does not belong to the selected plan');
+    }
+    const price = plan.prices.find((item) => item.priceId === priceId);
+    if (plan.disabled || plan.isFree || !price || price.disabled) {
+      throw new Error('Price is not available for purchase');
+    }
     const provider = getPaymentProvider();
     const hostsPostCheckoutPage = provider.hostsPostCheckoutPage === true;
     const paymentReference = hostsPostCheckoutPage
@@ -139,6 +147,7 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
         customerId: payment.customerId,
         type: payment.type,
         status: payment.status,
+        paid: payment.paid,
         scene: payment.scene,
         interval: payment.interval,
         periodStart: payment.periodStart,
@@ -151,25 +160,39 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
       .from(payment)
       .where(
         and(
-          eq(payment.paid, true),
           eq(payment.userId, userId),
           or(
             and(
+              eq(payment.paid, true),
               eq(payment.type, PaymentTypes.ONE_TIME),
               eq(payment.scene, PaymentScenes.LIFETIME),
               eq(payment.status, 'completed')
             ),
             and(
               eq(payment.type, PaymentTypes.SUBSCRIPTION),
-              or(eq(payment.status, 'active'), eq(payment.status, 'trialing'))
+              or(
+                and(
+                  eq(payment.paid, true),
+                  or(
+                    eq(payment.status, 'active'),
+                    eq(payment.status, 'trialing')
+                  )
+                ),
+                eq(payment.status, 'past_due'),
+                eq(payment.status, 'unpaid')
+              )
             )
           )
         )
       )
       .orderBy(desc(payment.createdAt));
 
+    const now = Date.now();
     let userLifetimePlan: PricePlan | null = null;
     let activeSubscription: Subscription | null = null;
+    // Billing management must remain available after payment collection fails.
+    // This field is never used to grant paid-plan access.
+    let billingSubscription: Subscription | null = null;
 
     for (const rec of payments) {
       if (
@@ -183,13 +206,8 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
           userLifetimePlan = plan as PricePlan;
         }
       }
-      if (
-        !userLifetimePlan &&
-        rec.type === PaymentTypes.SUBSCRIPTION &&
-        (rec.status === 'active' || rec.status === 'trialing') &&
-        !activeSubscription
-      ) {
-        activeSubscription = {
+      if (rec.type === PaymentTypes.SUBSCRIPTION) {
+        const subscription: Subscription = {
           id: rec.id,
           priceId: rec.priceId,
           customerId: rec.customerId,
@@ -203,11 +221,29 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
           trialEndDate: rec.trialEnd ?? undefined,
           createdAt: rec.createdAt,
         };
+        billingSubscription ??= subscription;
+        if (
+          !userLifetimePlan &&
+          rec.paid &&
+          (rec.status === 'active' || rec.status === 'trialing') &&
+          // Missing end dates remain compatible with legacy payment records.
+          (rec.periodEnd == null || rec.periodEnd.getTime() > now) &&
+          (rec.status !== 'trialing' ||
+            rec.trialEnd == null ||
+            rec.trialEnd.getTime() > now) &&
+          !activeSubscription
+        ) {
+          activeSubscription = subscription;
+        }
       }
     }
 
     if (userLifetimePlan) {
-      return { currentPlan: userLifetimePlan, subscription: null };
+      return {
+        currentPlan: userLifetimePlan,
+        subscription: null,
+        billingSubscription,
+      };
     }
     if (activeSubscription) {
       const subscriptionPlan =
@@ -217,9 +253,14 @@ export const getCurrentPlan = createServerFn({ method: 'GET' })
       return {
         currentPlan: subscriptionPlan as PricePlan | null,
         subscription: activeSubscription,
+        billingSubscription,
       };
     }
-    return { currentPlan: freePlan as PricePlan | null, subscription: null };
+    return {
+      currentPlan: freePlan as PricePlan | null,
+      subscription: null,
+      billingSubscription,
+    };
   });
 
 const checkCompletionSchema = z.object({ sessionId: z.string().min(1) });

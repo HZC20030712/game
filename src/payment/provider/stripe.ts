@@ -5,7 +5,7 @@ import type { Payment } from '@/db/types';
 import { findPlanByPlanId, findPriceInPlan } from '@/lib/price-plan';
 import { sendPaymentNotification } from '@/notification';
 import { InvalidWebhookSignatureError } from '@/payment/errors';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { Stripe } from 'stripe';
 import type {
   CheckoutResult,
@@ -710,93 +710,112 @@ export class StripeProvider implements PaymentProvider {
     invoice: Stripe.Invoice,
     paymentRecord: Payment
   ): Promise<void> {
-    logOperationalEvent.log('>> Update subscription payment record');
+    const current = await this.syncSubscription(paymentRecord, invoice);
+    if (
+      current &&
+      (current.status === 'active' || current.status === 'trialing')
+    ) {
+      await this.processSubscriptionPurchase(
+        paymentRecord.userId,
+        current.items.data[0]!.price.id
+      );
+    }
+  }
 
-    try {
-      let subscriptionId = invoice.subscription as string | null;
+  /**
+   * invoice.paid may arrive after the subscription was deleted locally. Keep
+   * the terminal status and grant nothing, but record the payment evidence.
+   * A row that already has an invoice (paid or refunded) keeps its paid flag.
+   */
+  private async recordTerminalInvoice(
+    record: Payment,
+    invoice: Stripe.Invoice
+  ): Promise<void> {
+    await getDb()
+      .update(payment)
+      .set({
+        invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+        paid: sql`case when ${payment.invoiceId} is null then 1 else ${payment.paid} end`,
+        updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
+      })
+      .where(eq(payment.id, record.id));
+    logOperationalEvent.info(
+      'Recorded invoice for a terminal Stripe subscription',
+      invoice.id
+    );
+  }
 
-      // If invoice.subscription is null, try to use paymentRecord.subscriptionId
-      if (!subscriptionId && paymentRecord.subscriptionId) {
-        subscriptionId = paymentRecord.subscriptionId;
-        logOperationalEvent.log(
-          'subscriptionId from paymentRecord:',
-          subscriptionId
-        );
-      }
+  private async findSubscriptionRecord(
+    subscriptionId: string
+  ): Promise<Payment | undefined> {
+    const records = await getDb()
+      .select()
+      .from(payment)
+      .where(eq(payment.subscriptionId, subscriptionId))
+      .orderBy(desc(payment.createdAt))
+      .limit(1);
+    return records[0];
+  }
 
-      if (!subscriptionId) {
-        logOperationalEvent.warn(
-          '<< No subscriptionId found in invoice or paymentRecord'
-        );
-        return;
-      }
-
-      // Get subscription details from Stripe
-      const subscription =
-        await this.stripe.subscriptions.retrieve(subscriptionId);
-      const customerId = subscription.customer as string;
-
-      // Get priceId from subscription items
-      const priceId = subscription.items.data[0]?.price.id;
-      if (!priceId) {
-        logOperationalEvent.warn('<< No priceId found for subscription');
-        return;
-      }
-
-      // Get userId from subscription metadata or fallback to customerId lookup
-      let userId: string | undefined = subscription.metadata?.userId;
-
-      // If no userId in metadata (common in renewals), find by customerId
-      if (!userId) {
-        logOperationalEvent.log('No userId in metadata, finding by customerId');
-        userId = await this.findUserIdByCustomerId(customerId);
-
-        if (!userId) {
-          logOperationalEvent.error(
-            '<< No userId found, this should not happen'
-          );
-          return;
-        }
-      }
-
-      const periodStart = this.getPeriodStart(subscription);
-      const periodEnd = this.getPeriodEnd(subscription);
-      const trialStart = subscription.trial_start
-        ? new Date(subscription.trial_start * 1000)
-        : null;
-      const trialEnd = subscription.trial_end
-        ? new Date(subscription.trial_end * 1000)
-        : null;
-      const currentDate = new Date();
-
-      // Update payment record with all subscription details
-      const db = getDb();
-      await db
-        .update(payment)
-        .set({
-          // invoiceId: invoice.id, // do not update invoiceId
-          paid: true, // Mark as paid
-          interval: this.mapStripeIntervalToPlanInterval(subscription),
-          status: this.mapSubscriptionStatusToPaymentStatus(
-            subscription.status
-          ),
-          periodStart,
-          periodEnd,
-          cancelAtPeriodEnd: subscription.cancel_at_period_end,
-          trialStart,
-          trialEnd,
-          updatedAt: currentDate,
-        })
-        .where(eq(payment.id, paymentRecord.id));
-
-      // Apply any subscription-specific benefits.
-      await this.processSubscriptionPurchase(userId, priceId);
-    } catch (error) {
-      logOperationalEvent.error('<< Update subscription payment error:', error);
-      throw error;
+  /**
+   * Sync an existing subscription row with the current Stripe state.
+   * Terminal rows are left unchanged (an invoice is still recorded). The write
+   * compare-and-swaps on updatedAt; if another event wrote first, throw so
+   * Stripe redelivers this event and it re-reads both sides. updatedAt
+   * advances by at least 1ms, including writes within the same clock tick.
+   */
+  private async syncSubscription(
+    record: Payment,
+    invoice?: Stripe.Invoice
+  ): Promise<Stripe.Subscription | null> {
+    const db = getDb();
+    const subscriptionId = record.subscriptionId;
+    if (!subscriptionId) throw new Error('Missing Stripe subscription ID');
+    if (
+      record.status === 'canceled' ||
+      record.status === 'incomplete_expired'
+    ) {
+      if (invoice) await this.recordTerminalInvoice(record, invoice);
+      return null;
     }
 
-    logOperationalEvent.log('<< Update subscription payment record success');
+    const current = await this.stripe.subscriptions.retrieve(subscriptionId);
+    const priceId = current.items.data[0]?.price.id;
+    if (!priceId)
+      throw new Error(`Stripe subscription ${subscriptionId} has no price`);
+    const updated = await db
+      .update(payment)
+      .set({
+        priceId,
+        interval: this.mapStripeIntervalToPlanInterval(current),
+        status: this.mapSubscriptionStatusToPaymentStatus(current.status),
+        periodStart: this.getPeriodStart(current),
+        periodEnd: this.getPeriodEnd(current),
+        cancelAtPeriodEnd: current.cancel_at_period_end,
+        trialStart: current.trial_start
+          ? new Date(current.trial_start * 1000)
+          : null,
+        trialEnd: current.trial_end ? new Date(current.trial_end * 1000) : null,
+        ...(invoice
+          ? {
+              invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+              paid: true,
+            }
+          : {}),
+        updatedAt: new Date(
+          Math.max(Date.now(), record.updatedAt.getTime() + 1)
+        ),
+      })
+      .where(
+        and(eq(payment.id, record.id), eq(payment.updatedAt, record.updatedAt))
+      )
+      .returning({ id: payment.id });
+    if (updated.length === 0) {
+      throw new Error(
+        `Concurrent Stripe subscription update: ${subscriptionId}`
+      );
+    }
+    return current;
   }
 
   /**
@@ -836,7 +855,8 @@ export class StripeProvider implements PaymentProvider {
       const paidTransition = await db
         .update(payment)
         .set({
-          // invoiceId: invoice.id, // do not update invoiceId
+          // Preserve the original invoice while repairing checkout rows without one.
+          invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
           status: 'completed', // One-time payments are completed when invoice is paid
           paid: true, // Mark as paid
           updatedAt: new Date(),
@@ -849,6 +869,17 @@ export class StripeProvider implements PaymentProvider {
           )
         )
         .returning({ id: payment.id });
+
+      // A previously paid or refunded row may also predate invoice linkage.
+      // Repair only the reference; never regrant access or repeat benefits.
+      if (paidTransition.length === 0 && !paymentRecord.invoiceId) {
+        await db
+          .update(payment)
+          .set({
+            invoiceId: sql`coalesce(${payment.invoiceId}, ${invoice.id})`,
+          })
+          .where(eq(payment.id, paymentRecord.id));
+      }
 
       // Apply lifetime-plan benefits only on the first paid transition.
       if (
@@ -995,57 +1026,24 @@ export class StripeProvider implements PaymentProvider {
   private async onUpdateSubscription(
     stripeSubscription: Stripe.Subscription
   ): Promise<void> {
-    logOperationalEvent.log(
-      '>> Handle subscription update:',
-      stripeSubscription.id
-    );
-
-    // get priceId from subscription items (this is always available)
-    const priceId = stripeSubscription.items.data[0]?.price.id;
-    if (!priceId) {
-      logOperationalEvent.warn('<< No priceId found for subscription');
+    const record = await this.findSubscriptionRecord(stripeSubscription.id);
+    if (!record) {
+      this.logMissingSubscriptionRecord(stripeSubscription.id);
       return;
     }
+    await this.syncSubscription(record);
+  }
 
-    // get new period start and end
-    const newPeriodStart = this.getPeriodStart(stripeSubscription);
-    const newPeriodEnd = this.getPeriodEnd(stripeSubscription);
-    const trialStart = stripeSubscription.trial_start
-      ? new Date(stripeSubscription.trial_start * 1000)
-      : undefined;
-    const trialEnd = stripeSubscription.trial_end
-      ? new Date(stripeSubscription.trial_end * 1000)
-      : undefined;
-
-    // update fields
-    const updateFields: Record<string, unknown> = {
-      priceId: priceId,
-      interval: this.mapStripeIntervalToPlanInterval(stripeSubscription),
-      status: this.mapSubscriptionStatusToPaymentStatus(
-        stripeSubscription.status
-      ),
-      periodStart: newPeriodStart,
-      periodEnd: newPeriodEnd,
-      cancelAtPeriodEnd: stripeSubscription.cancel_at_period_end,
-      trialStart: trialStart,
-      trialEnd: trialEnd,
-      updatedAt: new Date(),
-    };
-
-    const db = getDb();
-    const result = await db
-      .update(payment)
-      .set(updateFields)
-      .where(eq(payment.subscriptionId, stripeSubscription.id))
-      .returning({ id: payment.id });
-
-    if (result.length > 0) {
-      logOperationalEvent.log('<< Updated payment record for subscription');
-    } else {
-      logOperationalEvent.warn(
-        '<< No payment record found for subscription update'
-      );
-    }
+  /**
+   * Subscription events may arrive before checkout.session.completed creates
+   * the row. Row creation reads the current subscription from Stripe, so an
+   * event without a row can be acknowledged without losing state.
+   */
+  private logMissingSubscriptionRecord(subscriptionId: string): void {
+    logOperationalEvent.info(
+      'No payment record for Stripe subscription event; ignored',
+      subscriptionId
+    );
   }
 
   /**
@@ -1070,10 +1068,9 @@ export class StripeProvider implements PaymentProvider {
     const result = await db
       .update(payment)
       .set({
-        status: this.mapSubscriptionStatusToPaymentStatus(
-          stripeSubscription.status
-        ),
-        updatedAt: new Date(),
+        // A deleted Stripe subscription cannot be reactivated under this ID.
+        status: 'canceled',
+        updatedAt: sql`max(${payment.updatedAt} + 1, ${Date.now()})`,
       })
       .where(eq(payment.subscriptionId, stripeSubscription.id))
       .returning({ id: payment.id });
@@ -1083,9 +1080,7 @@ export class StripeProvider implements PaymentProvider {
         '<< Marked payment record for subscription as canceled'
       );
     } else {
-      logOperationalEvent.warn(
-        '<< No payment record found for subscription deletion'
-      );
+      this.logMissingSubscriptionRecord(stripeSubscription.id);
     }
   }
 

@@ -9,7 +9,7 @@ src/db/
 ├── index.ts       # getDb() using env.DB (cloudflare:workers); exports only getDb
 ├── schema.ts      # Re-exports all tables and builds `schema` from auth.schema + app.schema
 ├── auth.schema.ts # Better Auth: user, session, account, verification, apikey + relations
-├── app.schema.ts  # Application tables: payment, userFiles + relations
+├── app.schema.ts  # Application tables: payment, files + relations
 ├── types.ts       # User, ApiKey, UserFiles, Payment ($inferSelect from tables)
 └── migrations/    # Drizzle-generated SQL and meta
 ```
@@ -40,7 +40,7 @@ src/db/
 
 - **app.schema.ts**
   - `payment` — subscriptions and one-time purchases written by payment webhooks (see [Payment](./payment.md)).
-  - `userFiles` (`user_files`) — metadata for private user uploads (see [Storage](./storage.md)).
+  - `userFiles` (`user_files`) — ownership metadata for user uploads, including public avatars (see [Storage](./storage.md)).
   - Define new application tables here with `sqliteTable('my_table', { ... })`; `schema.ts` picks them up automatically.
 
 - **schema.ts**
@@ -57,6 +57,7 @@ Current migrations in `src/db/migrations/`:
 | `0002_hard_dexter_bennett` | `payment` and `user.customer_id` |
 | `0003_steady_stryfe` | Indexes on `payment (user_id, paid)`, `user_files (user_id)`, `user_files (r2_key)` |
 | `0004_curious_leper_queen` | Rebuild `apikey` for the `@better-auth/api-key` schema (`config_id`, `reference_id`) |
+| `0005_repair_payment_indexes` | Deduplicate invoice records and restore payment indexes |
 
 Commands:
 

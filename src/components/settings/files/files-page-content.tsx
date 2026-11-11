@@ -1,3 +1,4 @@
+import { QueryError } from '@/components/shared/query-error';
 import { m } from '@/locale/paraglide/messages';
 import { FilesTable } from '@/components/settings/files/files-table';
 import {
@@ -10,7 +11,10 @@ import { useState } from 'react';
 export function FilesPageContent() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
-  const { data, isLoading } = useUserFiles(page, pageSize);
+  const { data, isLoading, isError, error, isFetching, refetch } = useUserFiles(
+    page,
+    pageSize
+  );
   const uploadMutation = useUploadUserFile();
   const deleteMutation = useDeleteUserFile();
   const handleUpload = (params: {
@@ -43,6 +47,16 @@ export function FilesPageContent() {
       pageIndex={page}
       pageSize={pageSize}
       loading={isLoading}
+      error={
+        isError ? (
+          <QueryError
+            error={error}
+            hasData={data !== undefined}
+            retry={() => void refetch()}
+            retrying={isFetching}
+          />
+        ) : undefined
+      }
       uploading={uploadMutation.isPending}
       onPageChange={setPage}
       onPageSizeChange={(size) => {

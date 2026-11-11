@@ -2,15 +2,8 @@ import { Markdown } from '@/components/markdown/markdown';
 import { Card, CardContent } from '@/components/ui/card';
 import { localeConfig } from '@/lib/locale';
 import type { PageDoc } from '@/lib/pages';
-import type { MarkdownResult } from '@/lib/markdown';
 
-export function MarkdownPage({
-  page,
-  markdown,
-}: {
-  page: PageDoc;
-  markdown: MarkdownResult;
-}) {
+export function MarkdownPage({ page }: { page: Omit<PageDoc, '_meta'> }) {
   const { title, description } = page;
 
   return (
@@ -31,7 +24,7 @@ export function MarkdownPage({
       <Card>
         <CardContent>
           <Markdown
-            markup={markdown.markup}
+            markup={page.markdown.markup}
             className="prose prose-neutral dark:prose-invert max-w-none"
           />
         </CardContent>

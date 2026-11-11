@@ -45,7 +45,7 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 function maskApiKey(start: string | null | undefined): string {
   if (!start) return '••••••••••••••••';
   return `${start}••••••••••••`;
@@ -60,6 +60,7 @@ interface ApiKeysTableProps {
   pageIndex: number;
   pageSize: number;
   loading?: boolean;
+  error?: ReactNode;
   creating?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
@@ -85,6 +86,7 @@ export function ApiKeysTable({
   pageIndex,
   pageSize,
   loading,
+  error,
   creating,
   onPageChange,
   onPageSizeChange,
@@ -329,6 +331,7 @@ export function ApiKeysTable({
         </DialogContent>
       </Dialog>
 
+      {data.length > 0 && error}
       <div className="relative flex flex-col gap-4 overflow-auto">
         <div className="overflow-hidden rounded-lg border">
           <Table>
@@ -373,6 +376,12 @@ export function ApiKeysTable({
                     ))}
                   </TableRow>
                 ))
+              ) : error ? (
+                <TableRow>
+                  <TableCell colSpan={table.getVisibleLeafColumns().length}>
+                    {error}
+                  </TableCell>
+                </TableRow>
               ) : (
                 <TableRow>
                   <TableCell
@@ -386,7 +395,9 @@ export function ApiKeysTable({
             </TableBody>
           </Table>
         </div>
-        <DataTablePagination table={table} className="px-0" />
+        {(!error || data.length > 0) && (
+          <DataTablePagination table={table} className="px-0" />
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { defineCollection, defineConfig } from '@content-collections/core';
 import { z } from 'zod';
+import { renderMarkdown } from './scripts/lib/markdown';
 import type { localeConfig } from '@/lib/locale';
 
 type ContentLocale = keyof typeof localeConfig;
@@ -44,11 +45,17 @@ const blog = defineCollection({
     content: z.string(),
     image: z.string().min(1),
   }),
-  transform: (doc) => {
+  transform: async (doc) => {
     const { locale, slug } = getLocaleSlug(
       (doc as { _meta: { path: string } })._meta.path
     );
-    return { ...doc, locale, slug };
+    const { content, ...metadata } = doc;
+    return {
+      ...metadata,
+      locale,
+      slug,
+      markdown: await renderMarkdown(content),
+    };
   },
 });
 
@@ -62,11 +69,17 @@ const pages = defineCollection({
     date: z.string().optional(),
     content: z.string(),
   }),
-  transform: (doc) => {
+  transform: async (doc) => {
     const { locale, slug } = getLocaleSlug(
       (doc as { _meta: { path: string } })._meta.path
     );
-    return { ...doc, locale, slug };
+    const { content, ...metadata } = doc;
+    return {
+      ...metadata,
+      locale,
+      slug,
+      markdown: await renderMarkdown(content),
+    };
   },
 });
 
@@ -82,11 +95,17 @@ const changelog = defineCollection({
     published: z.boolean().default(true),
     content: z.string(),
   }),
-  transform: (doc) => {
+  transform: async (doc) => {
     const { locale, slug } = getLocaleSlug(
       (doc as { _meta: { path: string } })._meta.path
     );
-    return { ...doc, locale, slug };
+    const { content, ...metadata } = doc;
+    return {
+      ...metadata,
+      locale,
+      slug,
+      markdown: await renderMarkdown(content),
+    };
   },
 });
 
