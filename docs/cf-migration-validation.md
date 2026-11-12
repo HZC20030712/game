@@ -110,8 +110,9 @@ and AI providers were not separately certified through live provider calls.
 CF and the required Vite plugin are pinned beta versions. CF requires
 Node.js `^22.23.0`, `^24.22.0`, or `>=26.12.0`. D1 snapshot export still
 needs the official API fallback, documented in [CF workflow](./cf-cli.md).
-The plugin now generates Worker source maps by default, and `cf deploy`
-uploads them; this was not previously enabled.
+Worker source maps are generated and uploaded by default, as on main
+(Wrangler 4.151 with plugin 1.64). The beta.12-era plugin did not generate
+them; plugin v.15 restores main's behavior.
 
 Local persistence moved to `.cloudflare/state`; existing `.wrangler` data
 is retained and ignored, and needs explicit migration if it is still useful.
