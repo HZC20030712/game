@@ -55,7 +55,9 @@ receives the compiled HTML needed to display the selected content.
 ## Measurement
 
 Vite emits the client manifest at
-`.cloudflare/output/v0/workers/default/assets/.vite/manifest.json`. Each configured route counts:
+`.cloudflare/output/v0/workers/default/assets/.vite/manifest.json`. `public/.assetsignore`
+excludes `.vite/` from the deployed static assets, so the manifest is only
+available to local tooling. Each configured route counts:
 
 - The client entry and its static imports (including the root route).
 - All emitted splits for the route's listed source files, including explicitly

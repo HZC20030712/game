@@ -53,6 +53,16 @@ suite uses a separate `.cloudflare/e2e-*` directory. Existing local state in
 CF's new state directory. Initialize the new local database with migrations,
 or explicitly use the remote-to-local sync workflow when needed.
 
+## Static asset exclusions
+
+`public/.assetsignore` uses `.gitignore` syntax. Vite copies it to the root of
+the assets directory, where `cf deploy` and local preview read it. It keeps
+Vite build metadata (`.vite/`, including the client manifest) and operating
+system metadata such as `.DS_Store`, `._*`, `Thumbs.db`, and `desktop.ini` out
+of the public assets. Add any other file under `public/` that must not be
+served. Server source maps are built outside the assets directory and are
+never public.
+
 ## Remaining beta gap
 
 CF beta.30 still has no D1 snapshot export command. The sync script calls

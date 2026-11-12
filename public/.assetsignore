@@ -1,0 +1,11 @@
+# Files that must never be served as public static assets.
+# Uses .gitignore syntax; read by cf deploy from the assets directory root.
+
+# Vite build metadata (used by pnpm budget:check, not by the browser).
+.vite
+
+# Operating system metadata.
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
