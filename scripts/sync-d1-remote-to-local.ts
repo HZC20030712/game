@@ -187,14 +187,34 @@ function getLocalObjects(databaseId: string, options: Options) {
   ) as D1Object[];
 }
 
+/**
+ * Local D1 rejects SQL longer than ~100 KB in one request, so a dump is sent
+ * as a batch of individual statements. A batch runs in one transaction: a
+ * failure rolls back the whole import, and deferred foreign keys allow rows
+ * in any table order.
+ */
+export function buildImportBatch(sql: string) {
+  return [
+    { sql: 'PRAGMA defer_foreign_keys = TRUE;' },
+    ...splitSqlStatements(sql)
+      .filter((statement) => !/^PRAGMA\s+foreign_keys\b/i.test(statement))
+      .map((statement) => ({ sql: statement })),
+  ];
+}
+
 function importSql(databaseId: string, sqlPath: string, options: Options) {
-  // cf reads a multi-statement SQL file directly with --sql @<path>.
+  const batchPath = `${sqlPath}.batch.json`;
+  fs.writeFileSync(
+    batchPath,
+    JSON.stringify(buildImportBatch(fs.readFileSync(sqlPath, 'utf8'))),
+    { mode: 0o600 }
+  );
   runCf([
     'd1',
     'raw',
     databaseId,
-    '--sql',
-    `@${sqlPath}`,
+    '--batch',
+    `@${batchPath}`,
     '--local',
     '--persist-to',
     options.persistTo ?? LOCAL_STATE_PATH,
@@ -213,7 +233,7 @@ function writeResetSql(filePath: string, objects: D1Object[]) {
     'PRAGMA foreign_keys = ON;',
   ];
 
-  fs.writeFileSync(filePath, `${statements.join('\n')}\n`);
+  fs.writeFileSync(filePath, `${statements.join('\n')}\n`, { mode: 0o600 });
 }
 
 function orderObjectsForDrop(objects: D1Object[]) {
@@ -305,7 +325,7 @@ function getReferencedTables(sql: string) {
   return references;
 }
 
-function splitSqlStatements(sql: string) {
+export function splitSqlStatements(sql: string) {
   const statements: string[] = [];
   let current = '';
   let quote: '"' | "'" | '`' | ']' | undefined;
@@ -314,9 +334,8 @@ function splitSqlStatements(sql: string) {
     const char = sql[index];
     const next = sql[index + 1];
 
-    current += char;
-
     if (quote) {
+      current += char;
       if (quote === ']' && char === ']') {
         quote = undefined;
       } else if (char === quote) {
@@ -330,6 +349,20 @@ function splitSqlStatements(sql: string) {
       continue;
     }
 
+    // Comments are dropped so their quotes or semicolons cannot split SQL.
+    if (char === '-' && next === '-') {
+      const end = sql.indexOf('\n', index);
+      index = end === -1 ? sql.length : end - 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      const end = sql.indexOf('*/', index + 2);
+      index = end === -1 ? sql.length : end + 1;
+      continue;
+    }
+
+    current += char;
+
     if (char === "'" || char === '"' || char === '`') {
       quote = char;
       continue;
@@ -342,7 +375,14 @@ function splitSqlStatements(sql: string) {
 
     if (char === ';') {
       const statement = current.trim();
-      if (statement) {
+      // Trigger bodies contain semicolons; the statement ends after END.
+      if (
+        /^CREATE\s+(TEMP(ORARY)?\s+)?TRIGGER\b/i.test(statement) &&
+        !/\bEND\s*;$/i.test(statement)
+      ) {
+        continue;
+      }
+      if (statement !== ';') {
         statements.push(statement);
       }
       current = '';
@@ -357,7 +397,7 @@ function splitSqlStatements(sql: string) {
   return statements;
 }
 
-function buildLocalImportSql(dumpSql: string) {
+export function buildLocalImportSql(dumpSql: string) {
   const pragmas: string[] = [];
   const tableDefinitions: string[] = [];
   const dataStatements: string[] = [];
@@ -419,7 +459,8 @@ async function main() {
 
     fs.writeFileSync(
       importPath,
-      buildLocalImportSql(fs.readFileSync(dumpPath, 'utf8'))
+      buildLocalImportSql(fs.readFileSync(dumpPath, 'utf8')),
+      { mode: 0o600 }
     );
 
     console.log(`Resetting local D1 database "${database.name}"...`);

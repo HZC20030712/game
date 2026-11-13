@@ -77,7 +77,7 @@ Commands:
 pnpm db:sync:local
 ```
 
-`scripts/sync-d1-remote-to-local.ts` exports the remote D1 database and **overwrites** the local D1 database with it. It asks for confirmation unless `--yes` (`-y`) is passed. Export uses the official D1 Export API because CF beta has no export command; it requires `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Queries and local imports use CF.
+`scripts/sync-d1-remote-to-local.ts` exports the remote D1 database and **overwrites** the local D1 database with it. It asks for confirmation unless `--yes` (`-y`) is passed. Export uses the official D1 Export API because CF beta has no export command; it requires `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Queries and local imports use CF; the import is sent as one batch of statements, so a failure leaves no partial data.
 
 Options: `--database` / `--db` / `--binding`, `--mode`, `--env-file`, `--persist-to`, `--keep-dump`, `--verbose`, `--help`.
 
