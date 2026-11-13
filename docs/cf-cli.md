@@ -35,7 +35,7 @@ credentials into text bindings.
 | Deploy an existing build | `pnpm exec cf deploy --prebuilt --mode production` |
 | Validate without uploading | `pnpm exec cf deploy --prebuilt --mode production --dry-run` |
 | Generate Worker types | `pnpm cf-typegen` |
-| Update an existing Worker's secrets | `pnpm sync-worker-secrets` |
+| Update an existing Worker's secrets | `pnpm sync-worker-secrets` (`--worker`, `--env-file` to override) |
 | Migrate local D1 | `pnpm db:migrate:local` |
 | Migrate remote D1 | `pnpm db:migrate:remote` |
 | Promote an admin | `pnpm db:admin:local <email>` / `pnpm db:admin:remote <email>` |
@@ -69,8 +69,10 @@ CF beta.30 still has no D1 snapshot export command. The sync script calls
 the official [D1 Export API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/export/)
 with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, polls for the export,
 and downloads SQL without forwarding API credentials to the signed download
-URL. Queries and local imports use CF; `cf d1 raw --sql @<file>` imports
-the dump in one request. Temporary dumps are private and are removed on
+URL. Queries and local imports use CF. Local D1 rejects SQL longer than
+about 100 KB in one request, so the dump is split into statements and sent
+with `cf d1 raw --batch @<file>`; the batch runs in one transaction with
+deferred foreign keys, and a failure rolls the whole import back. Temporary dumps are private and are removed on
 success or failure unless `--keep-dump` was requested. Replace the fallback
 when CF provides an export command.
 
@@ -80,7 +82,15 @@ removed.
 
 Secret uploads write a private temporary JSON map and pass it with
 `cf workers secrets bulk --secrets @<file>`; the command does not read `.env`
-files directly.
+files directly. The upload is a merge: keys in the file are created or
+updated, and other existing secrets are kept. By default the script reads
+`.env.production` and targets the Worker in `cloudflare.config.ts`; pass
+`--worker <name>` and `--env-file <path>` to target another Worker, for
+example a test Worker:
+
+```bash
+pnpm sync-worker-secrets -- --worker <test-worker> --env-file <path>
+```
 
 ## Verification
 

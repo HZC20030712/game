@@ -46,9 +46,25 @@ to `cf@1.0.0-beta.30` and `@cloudflare/vite-plugin@2.0.0-beta.v.15`:
 | Payment E2E Vite config with placeholder Stripe keys | Worker started and served `/api/ping` |
 | Production prebuilt deployment dry run | Passed |
 
-Payment sandbox suites and the remote resource checks below were not
-repeated; they need sandbox credentials, webhook forwarding, and isolated
-Cloudflare resources.
+Remote checks on 2026-11-13 used temporary resources that were deleted
+afterward and confirmed absent:
+
+- `pnpm db:sync:local` from a test D1 (all six migrations, 502 users, a value
+  containing quotes, `;`, `--`, and a newline) into an isolated local state
+  with a stale row and table. The first run failed with `SQLITE_TOOBIG`: CF
+  sends `--sql @<file>` as one statement string, and the 154 KB dump exceeded
+  the local limit. The import now uses a statement batch. After the fix, the
+  data and migration history matched exactly, the stale objects were
+  removed, a repeated sync was idempotent, no migrations were pending, and
+  no temporary dump remained.
+- `pnpm sync-worker-secrets -- --worker <test> --env-file <file>` to a
+  minimal test Worker. Five fake secrets (with `=`, a quoted `#`, a
+  multi-line value, and Unicode) arrived as `secret_text`; SHA-256 hashes
+  reported by the Worker matched every value. A later partial file rotated
+  one secret and kept the others, and the secrets survived a redeploy.
+
+Payment sandbox suites and a production deployment were not run; they need
+sandbox credentials, webhook forwarding, and a release decision.
 
 ## Initial validation evidence
 
@@ -123,9 +139,9 @@ migration is merged, before it initializes projects from this template
 revision. It needs to write `cloudflare.config.ts` instead of
 `wrangler.jsonc`, and replace its Wrangler commands for authentication,
 D1/KV/R2 provisioning and cleanup, Worker deletion, deployment, and Email
-Sending/Routing setup with `cf` equivalents. Some of these, such as enabling
-Email Sending on a domain and deleting a Worker, have no obvious `cf`
-equivalent yet and need investigation. That CLI was not changed as part of
+Sending/Routing setup with `cf` equivalents. Worker deletion maps to
+`cf workers delete <name> --force`. Enabling Email Sending on a domain has no
+obvious `cf` equivalent yet and needs investigation. That CLI was not changed as part of
 this work.
 
 Detailed command logs and private verification data are kept in the ignored
