@@ -117,10 +117,16 @@ them; plugin v.15 restores main's behavior.
 Local persistence moved to `.cloudflare/state`; existing `.wrangler` data
 is retained and ignored, and needs explicit migration if it is still useful.
 
-The separate project-initialization CLI still invokes Wrangler and writes
-`wrangler.jsonc`. It needs its planned migration before it can initialize
-this template revision. That CLI was inspected as a reference and was not
-changed as part of this work.
+`tanstarter-cli`, the separate project-initialization CLI, still invokes
+Wrangler and writes `wrangler.jsonc`. It must be updated after this
+migration is merged, before it initializes projects from this template
+revision. It needs to write `cloudflare.config.ts` instead of
+`wrangler.jsonc`, and replace its Wrangler commands for authentication,
+D1/KV/R2 provisioning and cleanup, Worker deletion, deployment, and Email
+Sending/Routing setup with `cf` equivalents. Some of these, such as enabling
+Email Sending on a domain and deleting a Worker, have no obvious `cf`
+equivalent yet and need investigation. That CLI was not changed as part of
+this work.
 
 Detailed command logs and private verification data are kept in the ignored
 `.cloudflare/` directory in this worktree. No credentials are included here.
