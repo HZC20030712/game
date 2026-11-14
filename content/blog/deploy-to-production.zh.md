@@ -16,27 +16,35 @@ image: /images/blog-deployment.webp
 pnpm build
 ```
 
-默认输出目录是 `dist/`。对于 Cloudflare，Worker 入口和静态资源分别位于 `dist/server/` 和 `dist/client/`。构建流程使用 Cloudflare Vite 插件，因此产物可以直接用于 Workers。
+CF 将构建产物写入 `.cloudflare/output/v0/`。默认 Worker 的代码和静态资源分别位于其中的 `workers/default/bundle/` 和 `workers/default/assets/`。构建流程使用 Cloudflare Vite 插件，因此产物可以直接用于 Workers。
 
 ## 部署到 Cloudflare
 
-如果使用模板内置的 Wrangler 配置：
+如果使用模板内置的 CF 配置：
 
 ```bash
-pnpm deploy
+pnpm run deploy
 ```
 
-这会先运行 `pnpm build`，然后执行 `wrangler deploy`。请在 `wrangler.jsonc` 中配置你的账号和绑定，并用 `wrangler secret` 设置所需环境变量或密钥。
+这会执行 `cf deploy`，完成构建和部署。请在 `cloudflare.config.ts` 中配置你的账号和绑定，并用 `pnpm sync-worker-secrets` 设置所需环境变量或密钥。
+
+首次创建 Worker 时，把初始密钥一起部署：
+
+```bash
+pnpm run deploy --secrets-file .env.production
+```
+
+请勿把该文件提交到 Git。后续可用 `pnpm sync-worker-secrets` 更新已有 Worker 的密钥。
 
 ## 检查 Worker Bundle 大小
 
 Cloudflare Workers 免费和付费计划现在都允许最多 64 MiB 的未压缩 Worker
-Bundle。压缩大小不再受限，Wrangler 输出中的 gzip 大小仅供参考。
+Bundle。压缩大小不再受限，CF 输出中的 gzip 大小仅供参考。
 
 部署前可以检查 Bundle：
 
 ```bash
-pnpm exec wrangler deploy --outdir bundled/ --dry-run
+pnpm exec cf deploy --dry-run
 ```
 
 输出中的 `Total Upload` 是计入 64 MiB 限制的未压缩大小。最新规则请参考

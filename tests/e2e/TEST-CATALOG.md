@@ -39,11 +39,11 @@ explicitly provisioned.
 - Specs: `tests/e2e/specs/`
 - Fixtures: `tests/e2e/fixtures/`
 - Test-only API: `src/routes/api/e2e/users.ts`
-- Local state: `.wrangler/e2e-state/` (recreated for every run)
+- Local state: `.cloudflare/e2e-state/` (recreated for every run)
 
-Playwright starts Vite on the configured `PORT` and points both Wrangler
+Playwright starts Vite on the configured `PORT` and points both CF
 migrations and the Cloudflare Vite plugin at the same isolated local state.
-This keeps E2E data separate from the developer's `.wrangler/state` database.
+This keeps E2E data separate from the developer's `.cloudflare/state` database.
 `pnpm check` runs lint, unit tests (including locale generation), the production
 build, type checking, and the local E2E suite.
 `pnpm check:production` (also available as `pnpm e2e:production`) separately

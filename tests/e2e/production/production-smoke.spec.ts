@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { hashPassword } from 'better-auth/crypto';
-import { getD1Database } from '../../../scripts/parse-wrangler';
+import { queryD1 } from '../../../scripts/cf-cli';
+import { getD1Database } from '../../../scripts/cloudflare-config';
 import { installPageHealthMonitor } from '../fixtures/page-health';
 
 test.beforeEach(async ({ page }) => {
@@ -71,28 +71,12 @@ test('production hydration supports pricing selection and persisted authenticate
     throw new Error('Production smoke runs only against the local Worker');
   }
   const database = getD1Database();
-  if (!database) throw new Error('Missing local D1 configuration');
   const id = `e2e-production-${crypto.randomUUID()}`;
   const email = `${id}@example.test`;
   const password = 'E2e-production-test-password!';
   const hash = await hashPassword(password);
   const sql = (command: string) =>
-    execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'wrangler',
-        'd1',
-        'execute',
-        database.name,
-        '--local',
-        '--persist-to',
-        './.wrangler/e2e-state',
-        '--command',
-        command,
-      ],
-      { stdio: 'pipe' }
-    );
+    queryD1(database.id, command, 'local', './.cloudflare/e2e-state');
   // Seed only the isolated local D1. Production exposes no test helper routes
   // and this flow must not send verification mail to an external service.
   sql(`INSERT INTO user (id,name,email,email_verified,role,created_at,updated_at)

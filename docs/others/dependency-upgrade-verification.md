@@ -41,7 +41,7 @@ contain test credentials and one-time secrets, so redact before sharing.
 Keep code and generated files stable while browser suites execute. Concurrent
 edits or builds can invalidate the development module graph. Run production
 preview after local development suites finish; both default local/production
-configs reset `.wrangler/e2e-state`. Payment suites use provider-specific state.
+configs reset `.cloudflare/e2e-state`. Payment suites use provider-specific state.
 Never point fixture helpers at a deployed application.
 
 ## Coverage by module

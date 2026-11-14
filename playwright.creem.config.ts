@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.CREEM_E2E_PORT ?? 3021);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${port}`;
-const persistPath = './.wrangler/e2e-creem-state';
+const persistPath = './.cloudflare/e2e-creem-state';
 
 export default defineConfig({
   testDir: './tests/e2e/creem',
@@ -25,8 +25,9 @@ export default defineConfig({
     command: [
       `E2E_PERSIST_PATH=${persistPath} pnpm exec tsx scripts/prepare-e2e-state.ts`,
       [
-        'pnpm exec wrangler d1 migrations apply',
-        '$(pnpm -s exec tsx scripts/get-db-name.ts)',
+        'pnpm exec cf d1 migrations apply',
+        '$(pnpm -s exec tsx scripts/get-db-id.ts)',
+        '--dir src/db/migrations',
         '--local',
         `--persist-to ${persistPath}`,
       ].join(' '),

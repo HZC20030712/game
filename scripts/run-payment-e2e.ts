@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parseWranglerConfig } from './parse-wrangler';
 import {
   getPaymentE2EWorkerVars,
   type PaymentE2EProvider,
@@ -16,24 +15,19 @@ export async function runPaymentE2E(
     PAYMENT_E2E_PROVIDER: provider,
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false',
     CLOUDFLARE_INCLUDE_PROCESS_ENV: 'false',
-    PAYMENT_E2E_CONFIG_PATH: '',
+    // The test Worker listens on IPv4 while auth uses the localhost origin.
+    NODE_OPTIONS: [runtimeEnv.NODE_OPTIONS, '--dns-result-order=ipv4first']
+      .filter(Boolean)
+      .join(' '),
+    PAYMENT_E2E_ENV_DIR: '',
   };
   getPaymentE2EWorkerVars(env);
   // A separate config directory prevents the developer's .dev.vars from
   // overriding sandbox credentials. Keep resource IDs and persistence intact.
-  mkdirSync('.wrangler', { recursive: true });
-  const directory = mkdtempSync(resolve('.wrangler/payment-e2e-'));
+  mkdirSync('.cloudflare', { recursive: true });
+  const directory = mkdtempSync(resolve('.cloudflare/payment-e2e-'));
   try {
-    const configPath = resolve(directory, 'wrangler.json');
-    const config = parseWranglerConfig();
-    config.main = resolve(String(config.main));
-    for (const database of config.d1_databases ?? []) {
-      if (database.migrations_dir) {
-        database.migrations_dir = resolve(database.migrations_dir);
-      }
-    }
-    env.PAYMENT_E2E_CONFIG_PATH = configPath;
-    writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
+    env.PAYMENT_E2E_ENV_DIR = directory;
     const child = spawn(
       'pnpm',
       [

@@ -7,21 +7,17 @@ The storage module provides file upload, download, and delete using **Cloudflare
 1. **Create the R2 bucket** (once per environment):
 
    ```bash
-   pnpm wrangler r2 bucket create <BUCKET_NAME>
+   pnpm exec cf r2 buckets create --name <BUCKET_NAME>
    ```
 
-   Use the same name as `bucket_name` in `wrangler.jsonc` (for example,
+   Use the same name as `worker.env.BUCKET.name` in `cloudflare.config.ts` (for example,
    `your-project-storage`).
 
-2. **Configure the bucket in `wrangler.jsonc`**:
+2. **Configure the bucket in `cloudflare.config.ts`**:
 
-   ```jsonc
-   "r2_buckets": [
-     {
-       "bucket_name": "your-project-storage",
-       "binding": "BUCKET"
-     }
-   ]
+   ```ts
+   // Inside worker.env; import bindings from 'cf/config'.
+   BUCKET: bindings.r2({ name: 'your-project-storage' }),
    ```
 
    The Worker receives the bucket as `env.BUCKET`. No extra env vars are required for upload/serve.
@@ -61,8 +57,8 @@ src/storage/
   - `allowedTypes`: Allowed file **extensions**, with or without a leading dot (e.g. `['.jpg', '.png', 'webp']`). Only the extension is compared, so MIME entries such as `'image/webp'` never match. Empty list (default) allows every type.
   - `userFilesFolder`: Parent folder for private per-user files. Default `'userfiles'`.
 
-- **wrangler.jsonc**
-  - `r2_buckets`: Bind the R2 bucket with `binding: "BUCKET"` (and `bucket_name`). `R2Provider` reads `env.BUCKET` and throws `ConfigurationError` when it is missing.
+- **cloudflare.config.ts**
+  - `worker.env.BUCKET: bindings.r2({ name })`: Bind the R2 bucket. `R2Provider` reads `env.BUCKET` and throws `ConfigurationError` when it is missing.
 
 ## Keys, folders, and visibility
 
