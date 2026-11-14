@@ -1,7 +1,7 @@
 # CF migration validation
 
 First validated on 2026-10-05 in an isolated worktree based on main
-`23cf30ef`, then re-validated on main `59998e08` (see below). `.env` and
+`23cf30ef`, then re-validated on main `59998e08` and `b2307fd5` (see below). `.env` and
 `.env.production` were copied from main without changing their contents;
 payment tests override only the test runtime and temporary webhook signing
 secret as needed.
@@ -10,6 +10,19 @@ The template's development, build, deployment, types, D1 maintenance,
 secret upload, CI, and test setup now use CF. Neither the dependency tree
 nor the installed project executables contain Wrangler. See
 [CF workflow](./cf-cli.md) for commands and configuration details.
+
+## Main synchronization after payment cleanup
+
+The migration branch merges main `b2307fd5`, which includes PR #43's payment
+subscription cleanup and Stripe Checkout iframe support. The provider specs
+and shared subscription cleanup helper are preserved as they are on main;
+local setup continues to use CF migrations and `.cloudflare/` state.
+
+Re-validated after the merge: frozen-lockfile install, lint, locale parity
+(793 keys), unit tests (71 files, 1,029 tests), build, type checking, route
+budgets (11 routes), Knip, local E2E (88 passed), production preview smoke
+(2 passed), and the production prebuilt deployment dry run. Payment sandbox
+suites were not rerun as part of this synchronization.
 
 ## Re-validation on current main
 

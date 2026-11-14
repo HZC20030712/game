@@ -27,6 +27,7 @@ pnpm e2e:production         # Local production Worker preview smoke tests
 pnpm e2e:stripe             # Stripe Test Mode suite (see tests/e2e/stripe/README.md)
 pnpm e2e:creem              # Creem sandbox suite (see tests/e2e/creem/README.md)
 pnpm e2e:waffo              # Waffo sandbox suite (see tests/e2e/waffo/README.md)
+pnpm e2e:payment-cleanup    # Cancel leftover payment sandbox E2E subscriptions
 pnpm check                  # Local lint, locale parity, unit tests, build, types, and E2E
 pnpm check:production       # Separate local production Worker preview smoke
 

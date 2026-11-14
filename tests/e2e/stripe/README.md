@@ -183,6 +183,30 @@ plain `pnpm e2e:stripe`.
 Use `STRIPE_E2E_PORT` to select another isolated port. The Stripe CLI listener
 and the Playwright Worker will use that port together.
 
+## Subscription cleanup
+
+Sandbox subscriptions left active keep renewing and send merchant
+notifications every period. After every test, including failed ones, the
+suite cancels each live subscription of its `e2e-stripe-*` buyers
+immediately. A declined Checkout leaves an `incomplete` subscription owned by
+the still-open session; cleanup expires that session, because Stripe does not
+allow canceling the subscription directly. The suite also sweeps before and
+after the run, and deletes its test customers.
+
+Cleanup looks subscriptions up at the provider by buyer email, so it also
+works when a test failed before its webhook arrived. It then queries again and
+fails the test if any subscription is still live. Only test-mode buyers matching
+`e2e-*@example.test` are ever touched.
+
+To cancel leftovers without running a suite (for example, after an
+interrupted run), use the shared command. It skips providers without
+credentials:
+
+```bash
+pnpm e2e:payment-cleanup -- --dry-run   # list what would be canceled
+pnpm e2e:payment-cleanup
+```
+
 ## Troubleshooting
 
 - `No such command: stripe`: install the Stripe CLI and ensure it is on

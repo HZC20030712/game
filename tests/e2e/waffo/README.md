@@ -261,6 +261,32 @@ References: [merchant refund](https://docs.waffo.ai/api-reference/endpoints/refu
 [plan-change checkout](https://docs.waffo.ai/api-reference/endpoints/orders/create-checkout-session.md),
 and [subscription lifecycle](https://docs.waffo.ai/features/subscriptions.md).
 
+## Subscription cleanup
+
+Sandbox subscriptions left active keep renewing and send merchant
+notifications every period. After every test, including failed ones, the
+suite cancels the test buyer's pending, trialing, active, and past-due
+subscription orders, and it sweeps all E2E buyers before and after the run.
+Waffo has no immediate cancellation for an active subscription: canceling
+moves it to `canceling`, which never renews or charges again and becomes
+`canceled` at the period end
+([reference](https://docs.waffo.ai/api-reference/endpoints/subscriptions/cancel-subscription)).
+Pending and past-due orders are canceled immediately.
+
+Cleanup looks subscriptions up at the provider by buyer email, so it also
+works when a test failed before its webhook arrived. It then queries again and
+fails the test if any subscription is still live. Only test-mode buyers matching
+`e2e-*@example.test` are ever touched.
+
+To cancel leftovers without running a suite (for example, after an
+interrupted run), use the shared command. It skips providers without
+credentials:
+
+```bash
+pnpm e2e:payment-cleanup -- --dry-run   # list what would be canceled
+pnpm e2e:payment-cleanup
+```
+
 ## Troubleshooting
 
 - The webhook route returns 404: set `VITE_PAYMENT_PROVIDER=waffo` and

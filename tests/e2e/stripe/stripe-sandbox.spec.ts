@@ -2,6 +2,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type Frame,
   type Locator,
   type Page,
 } from '@playwright/test';
@@ -13,6 +14,10 @@ import {
   waitForE2EPayment,
   waitForPaidPayment,
 } from '../fixtures/auth';
+import {
+  cancelStripeSubscriptions,
+  waitForLocalCancellation,
+} from '../fixtures/payment-subscriptions';
 import type { E2EUser } from '../fixtures/test-data';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
@@ -38,13 +43,43 @@ type CheckoutArtifacts = {
   paymentIntentId?: string;
 };
 
-async function fillStripeField(page: Page, label: RegExp, value: string) {
-  const field = page.getByRole('textbox', { name: label }).first();
+const CARD_NUMBER = /card number/i;
+// Stripe labels the submit button by checkout mode; it has no test ID.
+const SUBMIT_BUTTON = /^(pay|subscribe|start trial|complete order)$/i;
+
+/**
+ * Stripe Checkout renders email, card, and submit controls inside a Stripe
+ * Elements iframe; the promotion code field stays in the main document. Find
+ * the frame (including the main frame) that owns the payment form.
+ */
+async function stripePaymentForm(page: Page): Promise<Frame> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    for (const frame of page.frames()) {
+      const control = frame
+        .getByRole('textbox', { name: CARD_NUMBER })
+        .or(frame.getByRole('button', { name: SUBMIT_BUTTON }))
+        .filter({ visible: true });
+      if ((await control.count().catch(() => 0)) > 0) return frame;
+    }
+    await page.waitForTimeout(250);
+  }
+  throw new Error('Stripe Checkout payment form was not found');
+}
+
+async function fillStripeField(form: Frame, label: RegExp, value: string) {
+  const field = form.getByRole('textbox', { name: label }).first();
   await field.waitFor({ state: 'visible', timeout: 60_000 });
   await field.fill(value);
 }
 
+/** Every Stripe spec user is created with this email prefix. */
+const STRIPE_E2E_EMAIL = /^e2e-stripe-[^@]*@example\.test$/i;
+
 async function cleanupStripeE2ECustomers() {
+  // Cancel first: a deleted customer's subscriptions end without a
+  // verifiable trace, so make the cancellation explicit and checked.
+  await cancelStripeSubscriptions(stripe, STRIPE_E2E_EMAIL);
   for await (const customer of stripe.customers.list({ limit: 100 })) {
     const email = customer.email ?? '';
     if (email.startsWith('e2e-stripe-') && email.endsWith('@example.test')) {
@@ -162,24 +197,25 @@ async function fillStripeCheckout(
   await page.waitForURL(/https:\/\/checkout\.stripe\.com\//, {
     timeout: 60_000,
   });
-  const cardNumberInput = page.getByRole('textbox', { name: /card number/i });
-  // Stripe's button can have a zero-sized box with a clickable pseudo-element.
-  // Click its visible accordion container so normal pointer hit testing applies.
-  const cardMethod = page.getByTestId('card-accordion-item');
-  await cardNumberInput
-    .or(cardMethod)
-    .filter({ visible: true })
-    .first()
-    .waitFor({ state: 'visible', timeout: 60_000 });
-  if (!(await cardNumberInput.isVisible())) await cardMethod.click();
+  const form = await stripePaymentForm(page);
+  const cardNumberInput = form.getByRole('textbox', { name: CARD_NUMBER });
+  if (!(await cardNumberInput.isVisible())) {
+    // Card may be collapsed behind its payment method option.
+    await form
+      .getByRole('button', { name: /^card$/i })
+      .first()
+      .click();
+  }
   await cardNumberInput.waitFor({ state: 'visible', timeout: 60_000 });
-  const emailField = page.getByLabel(/email/i).first();
+  const emailField = form.getByLabel(/email/i).first();
   if ((await emailField.count()) > 0 && (await emailField.isEditable())) {
     await emailField.fill(user.email);
   }
 
-  const saveWithLink = page.locator('input[name="enableStripePass"]');
-  if (await saveWithLink.isVisible()) await saveWithLink.uncheck();
+  const saveWithLink = form.locator('input[name="linkOptIn"]');
+  if ((await saveWithLink.isVisible()) && (await saveWithLink.isChecked())) {
+    await saveWithLink.uncheck();
+  }
 
   const promotionCode =
     scenario.zeroCostPromotionCode ?? scenario.promotionCode;
@@ -198,36 +234,35 @@ async function fillStripeCheckout(
     await expect(page.locator('input[name="promotionCode"]')).toBeHidden();
   }
 
+  const submitButton = form.getByRole('button', { name: SUBMIT_BUTTON });
   if (scenario.zeroCostPromotionCode) {
-    await expect(
-      page.getByRole('textbox', { name: /card number/i })
-    ).toBeHidden();
+    await expect(cardNumberInput).toBeHidden();
 
-    return page.getByTestId('hosted-payment-submit-button');
+    return submitButton;
   }
 
   await fillStripeField(
-    page,
-    /card number/i,
+    form,
+    CARD_NUMBER,
     scenario.cardNumber ?? '4242424242424242'
   );
-  await fillStripeField(page, /expiration|expiry/i, '1230');
-  await fillStripeField(page, /security code|cvc/i, '123');
+  await fillStripeField(form, /expiration|expiry/i, '1230');
+  await fillStripeField(form, /security code|cvc/i, '123');
 
-  const nameField = page
+  const nameField = form
     .getByRole('textbox', { name: /cardholder name|name on card/i })
     .first();
   if ((await nameField.count()) > 0 && (await nameField.isEditable())) {
     await nameField.fill(user.name);
   }
-  const postalField = page
+  const postalField = form
     .getByRole('textbox', { name: /zip|postal/i })
     .first();
   if ((await postalField.count()) > 0 && (await postalField.isEditable())) {
     await postalField.fill('94107');
   }
 
-  return page.getByTestId('hosted-payment-submit-button');
+  return submitButton;
 }
 
 async function completeStripeCheckout(
@@ -367,6 +402,11 @@ test.describe('Stripe sandbox payment flows', () => {
   test.afterEach(async ({ request }) => {
     for (const email of paidEmails) {
       await waitForPaidPayment(request, email, { timeoutMs: 30_000 });
+    }
+    // Runs after failures too: no sandbox subscription may keep renewing.
+    await cancelStripeSubscriptions(stripe, STRIPE_E2E_EMAIL);
+    for (const email of paidEmails) {
+      await waitForLocalCancellation(request, email);
     }
     paidEmails.clear();
     await cleanupE2EUsers(request);
