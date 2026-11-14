@@ -225,6 +225,28 @@ exists. The SDK clients explicitly suppress raw HTTP debug logs because the
 SDK interprets any nonempty `CREEM_DEBUG` value as enabling credential-bearing
 request logs, including the string `false`.
 
+## Subscription cleanup
+
+Sandbox subscriptions left active keep renewing and send merchant
+notifications every period. After every test, including failed ones, the
+suite cancels the test buyer's live subscriptions with Creem's immediate mode,
+including ones the scheduled-cancellation test left in `scheduled_cancel`. It
+also sweeps all `e2e-creem-*` buyers before and after the run.
+
+Cleanup looks subscriptions up at the provider by buyer email, so it also
+works when a test failed before its webhook arrived. It then queries again and
+fails the test if any subscription is still live. Only test-mode buyers matching
+`e2e-*@example.test` are ever touched.
+
+To cancel leftovers without running a suite (for example, after an
+interrupted run), use the shared command. It skips providers without
+credentials:
+
+```bash
+pnpm e2e:payment-cleanup -- --dry-run   # list what would be canceled
+pnpm e2e:payment-cleanup
+```
+
 ## Troubleshooting
 
 If hosted navigation fails with `ERR_CONNECTION_CLOSED` or times out while

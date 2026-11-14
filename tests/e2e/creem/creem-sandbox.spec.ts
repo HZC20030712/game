@@ -13,6 +13,10 @@ import {
   waitForE2EPayment,
   waitForPaidPayment,
 } from '../fixtures/auth';
+import {
+  cancelCreemSubscriptions,
+  waitForLocalCancellation,
+} from '../fixtures/payment-subscriptions';
 import type { E2EUser } from '../fixtures/test-data';
 
 const creemApiKey = process.env.CREEM_API_KEY;
@@ -28,6 +32,9 @@ const creem = new Creem({
   // CREEM_DEBUG selects the sandbox here; never log authenticated HTTP traffic.
   debugLogger: { group() {}, groupEnd() {}, log() {} },
 });
+
+/** Every Creem spec user is created with this email prefix. */
+const CREEM_E2E_EMAIL = /^e2e-creem-[^@]*@example\.test$/i;
 
 type CheckoutScenario = {
   planId: 'lifetime' | 'pro';
@@ -256,7 +263,13 @@ test.describe
     let paymentExpected = false;
 
     test.beforeAll(async ({ request }) => {
+      // Leftovers from interrupted runs would keep renewing.
+      await cancelCreemSubscriptions(creem, CREEM_E2E_EMAIL);
       await cleanupE2EUsers(request);
+    });
+
+    test.afterAll(async () => {
+      await cancelCreemSubscriptions(creem, CREEM_E2E_EMAIL);
     });
 
     test.beforeEach(async () => {
@@ -271,6 +284,11 @@ test.describe
         await waitForPaidPayment(request, currentUserEmail, {
           timeoutMs: 60_000,
         });
+      }
+      if (currentUserEmail) {
+        // Runs after failures too: end every subscription immediately.
+        await cancelCreemSubscriptions(creem, currentUserEmail);
+        await waitForLocalCancellation(request, currentUserEmail);
       }
       await cleanupE2EUsers(request);
     });

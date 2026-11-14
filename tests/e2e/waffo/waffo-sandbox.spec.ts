@@ -15,6 +15,11 @@ import {
   waitForPaidPayment,
   waitForSubscription,
 } from '../fixtures/auth';
+import {
+  cancelWaffoSubscriptions,
+  E2E_BUYER_EMAIL,
+  waitForLocalCancellation,
+} from '../fixtures/payment-subscriptions';
 
 const client = new WaffoPancake({
   merchantId: process.env.WAFFO_MERCHANT_ID!,
@@ -71,7 +76,13 @@ test.describe('Waffo sandbox payment', () => {
     return coupon.code;
   }
 
+  test.beforeAll(async () => {
+    // Leftovers from interrupted runs would keep renewing.
+    await cancelWaffoSubscriptions(client, E2E_BUYER_EMAIL);
+  });
+
   test.afterAll(async () => {
+    await cancelWaffoSubscriptions(client, E2E_BUYER_EMAIL);
     for (const id of couponIds) {
       await client.coupons.deactivate({ id }).catch(() => undefined);
     }
@@ -92,6 +103,12 @@ test.describe('Waffo sandbox payment', () => {
       await waitForPaidPayment(request, currentUserEmail, {
         timeoutMs: 30_000,
       });
+    }
+    if (currentUserEmail) {
+      // Runs after failures too. Waffo ends an active subscription at the
+      // period end; `canceling` never renews or charges again.
+      await cancelWaffoSubscriptions(client, currentUserEmail);
+      await waitForLocalCancellation(request, currentUserEmail);
     }
     await cleanupE2EUsers(request);
   });
