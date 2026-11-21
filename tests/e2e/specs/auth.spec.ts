@@ -23,6 +23,72 @@ test.describe('authentication and protected routes', () => {
     await expect(page.locator('input[name="email"]')).toBeVisible();
   });
 
+  test('renders standard autocomplete attributes on login and registration forms', async ({
+    page,
+  }) => {
+    await page.goto('/auth/login');
+    await page.waitForLoadState('networkidle');
+    const loginForm = page.getByTestId('auth-login-form');
+    const loginEmail = loginForm.locator('input[name="email"]');
+    const loginPassword = loginForm.locator('input[name="password"]');
+    const loginToggle = loginPassword
+      .locator('..')
+      .locator('button[type="button"]');
+
+    await expect(loginEmail).toHaveAttribute('type', 'email');
+    await expect(loginEmail).toHaveAttribute('autocomplete', 'username');
+    await expect(loginPassword).toHaveAttribute('type', 'password');
+    await expect(loginPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+
+    await loginToggle.click();
+    await expect(loginPassword).toHaveAttribute('type', 'text');
+    await expect(loginPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+    await loginToggle.click();
+    await expect(loginPassword).toHaveAttribute('type', 'password');
+    await expect(loginPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+
+    await page.goto('/auth/register');
+    await page.waitForLoadState('networkidle');
+    const registerForm = page.getByTestId('auth-register-form');
+    const registerName = registerForm.locator('input[name="name"]');
+    const registerEmail = registerForm.locator('input[name="email"]');
+    const registerPassword = registerForm.locator('input[name="password"]');
+    const registerToggle = registerPassword
+      .locator('..')
+      .locator('button[type="button"]');
+
+    await expect(registerName).toHaveAttribute('autocomplete', 'name');
+    await expect(registerEmail).toHaveAttribute('type', 'email');
+    await expect(registerEmail).toHaveAttribute('autocomplete', 'username');
+    await expect(registerPassword).toHaveAttribute('type', 'password');
+    await expect(registerPassword).toHaveAttribute(
+      'autocomplete',
+      'new-password'
+    );
+
+    await registerToggle.click();
+    await expect(registerPassword).toHaveAttribute('type', 'text');
+    await expect(registerPassword).toHaveAttribute(
+      'autocomplete',
+      'new-password'
+    );
+    await registerToggle.click();
+    await expect(registerPassword).toHaveAttribute('type', 'password');
+    await expect(registerPassword).toHaveAttribute(
+      'autocomplete',
+      'new-password'
+    );
+  });
+
   test('allows a verified user to sign in and view dashboard', async ({
     page,
     request,

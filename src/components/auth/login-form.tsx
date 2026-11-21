@@ -146,6 +146,7 @@ export function LoginForm({
                         disabled={isPending}
                         placeholder={m.auth_login_placeholder_email()}
                         type="email"
+                        autoComplete="username"
                       />
                     </FormControl>
                     <FormMessage />
@@ -173,6 +174,7 @@ export function LoginForm({
                           disabled={isPending}
                           placeholder={m.auth_login_placeholder_password()}
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
                           className="pr-10"
                         />
                       </FormControl>

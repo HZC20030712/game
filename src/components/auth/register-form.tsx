@@ -126,6 +126,7 @@ export function RegisterForm({
                         {...field}
                         disabled={isPending}
                         placeholder={m.auth_register_placeholder_name()}
+                        autoComplete="name"
                       />
                     </FormControl>
                     <FormMessage />
@@ -144,6 +145,7 @@ export function RegisterForm({
                         disabled={isPending}
                         placeholder={m.auth_register_placeholder_email()}
                         type="email"
+                        autoComplete="username"
                       />
                     </FormControl>
                     <FormMessage />
@@ -163,6 +165,7 @@ export function RegisterForm({
                           disabled={isPending}
                           placeholder={m.auth_register_placeholder_password()}
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           className="pr-10"
                         />
                       </FormControl>

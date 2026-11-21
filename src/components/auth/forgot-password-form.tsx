@@ -88,6 +88,7 @@ export function ForgotPasswordForm({ className }: { className?: string }) {
                       disabled={isPending}
                       placeholder={m.auth_forgot_password_placeholder_email()}
                       type="email"
+                      autoComplete="username"
                     />
                   </FormControl>
                   <FormMessage />

@@ -104,6 +104,7 @@ export function ResetPasswordForm({
                         disabled={isPending}
                         placeholder={m.auth_reset_password_placeholder_password()}
                         type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         className="pr-10"
                       />
                     </FormControl>

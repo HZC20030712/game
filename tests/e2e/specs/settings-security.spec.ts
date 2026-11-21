@@ -15,6 +15,58 @@ test.describe('security settings', () => {
     await cleanupE2EUsers(request);
   });
 
+  test('renders standard autocomplete attributes on password update form', async ({
+    page,
+    request,
+  }) => {
+    const user = await registerE2EUser(request);
+
+    await loginByForm(page, user);
+    await page.goto('/settings/security');
+    await page.waitForLoadState('networkidle');
+
+    const passwordForm = page.locator('form').filter({
+      has: page.locator('input[name="currentPassword"]'),
+    });
+    const currentPassword = passwordForm.locator(
+      'input[name="currentPassword"]'
+    );
+    const currentToggle = currentPassword
+      .locator('..')
+      .locator('button[type="button"]');
+    const newPassword = passwordForm.locator('input[name="newPassword"]');
+    const newToggle = newPassword
+      .locator('..')
+      .locator('button[type="button"]');
+
+    await expect(currentPassword).toHaveAttribute('type', 'password');
+    await expect(currentPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+    await currentToggle.click();
+    await expect(currentPassword).toHaveAttribute('type', 'text');
+    await expect(currentPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+    await currentToggle.click();
+    await expect(currentPassword).toHaveAttribute('type', 'password');
+    await expect(currentPassword).toHaveAttribute(
+      'autocomplete',
+      'current-password'
+    );
+
+    await expect(newPassword).toHaveAttribute('type', 'password');
+    await expect(newPassword).toHaveAttribute('autocomplete', 'new-password');
+    await newToggle.click();
+    await expect(newPassword).toHaveAttribute('type', 'text');
+    await expect(newPassword).toHaveAttribute('autocomplete', 'new-password');
+    await newToggle.click();
+    await expect(newPassword).toHaveAttribute('type', 'password');
+    await expect(newPassword).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   test('changes the password and rejects the old credential', async ({
     page,
     request,
