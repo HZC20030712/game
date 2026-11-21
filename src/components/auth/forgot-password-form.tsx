@@ -70,7 +70,11 @@ export function ForgotPasswordForm({ className }: { className?: string }) {
       className={cn('', className)}
     >
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form
+          method="post"
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="space-y-6"
+        >
           <div className="space-y-4">
             <FormField
               control={form.control}
@@ -84,6 +88,7 @@ export function ForgotPasswordForm({ className }: { className?: string }) {
                       disabled={isPending}
                       placeholder={m.auth_forgot_password_placeholder_email()}
                       type="email"
+                      autoComplete="username"
                     />
                   </FormControl>
                   <FormMessage />

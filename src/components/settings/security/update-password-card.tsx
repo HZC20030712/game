@@ -92,6 +92,7 @@ export function UpdatePasswordCard({ className }: UpdatePasswordCardProps) {
       </CardHeader>
       <Form {...form}>
         <form
+          method="post"
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col flex-1"
         >
@@ -108,6 +109,7 @@ export function UpdatePasswordCard({ className }: UpdatePasswordCardProps) {
                     <FormControl>
                       <Input
                         type={showCurrent ? 'text' : 'password'}
+                        autoComplete="current-password"
                         placeholder={m.settings_security_update_password_placeholder_current()}
                         {...field}
                       />
@@ -147,6 +149,7 @@ export function UpdatePasswordCard({ className }: UpdatePasswordCardProps) {
                     <FormControl>
                       <Input
                         type={showNew ? 'text' : 'password'}
+                        autoComplete="new-password"
                         placeholder={m.settings_security_update_password_placeholder_new()}
                         {...field}
                       />

@@ -61,6 +61,7 @@ test('production Worker serves SSR pages and the health API', async ({
 });
 
 test('production hydration supports pricing selection and persisted authenticated changes', async ({
+  browser,
   page,
   baseURL,
 }) => {
@@ -84,6 +85,56 @@ test('production hydration supports pricing selection and persisted authenticate
     INSERT INTO account (id,account_id,provider_id,user_id,password,created_at,updated_at)
     VALUES ('${id}','${id}','credential','${id}','${hash}',${Date.now()},${Date.now()});`);
   try {
+    const noJsContext = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL,
+    });
+    try {
+      const noJsPage = await noJsContext.newPage();
+      const requests: Array<{ method: string; url: string }> = [];
+      noJsPage.on('request', (req) => {
+        requests.push({ method: req.method(), url: req.url() });
+      });
+
+      const wrongPassword = 'Wrong-production-password!';
+      await noJsPage.goto('/auth/login?callbackUrl=%2Fsettings%2Fprofile');
+      const form = noJsPage.getByTestId('auth-login-form');
+      await expect(form).toHaveAttribute('method', /post/i);
+      await form.locator('input[name="email"]').fill(email);
+      await form.locator('input[name="password"]').fill(wrongPassword);
+      await Promise.all([
+        noJsPage.waitForURL((url) => url.pathname === '/auth/login'),
+        form.locator('button[type="submit"]').click(),
+      ]);
+      expect(
+        requests.some(
+          (req) =>
+            req.method === 'POST' && new URL(req.url).pathname === '/auth/login'
+        )
+      ).toBe(true);
+      expect(new URL(noJsPage.url()).searchParams.get('error')).toBe(
+        'invalid_email_or_password'
+      );
+      for (const req of requests) {
+        expect(req.url).not.toContain(wrongPassword);
+        expect(req.url).not.toContain(encodeURIComponent(wrongPassword));
+      }
+
+      await form.locator('input[name="email"]').fill(email);
+      await form.locator('input[name="password"]').fill(password);
+      await Promise.all([
+        noJsPage.waitForURL((url) => url.pathname === '/settings/profile'),
+        form.locator('button[type="submit"]').click(),
+      ]);
+      expect(noJsPage.url()).not.toContain(password);
+      const session = await (
+        await noJsContext.request.get('/api/auth/get-session')
+      ).json();
+      expect(session?.user?.email).toBe(email);
+    } finally {
+      await noJsContext.close();
+    }
+
     const monitor = installPageHealthMonitor(page);
     await page.goto('/pricing');
     await page.waitForLoadState('networkidle');

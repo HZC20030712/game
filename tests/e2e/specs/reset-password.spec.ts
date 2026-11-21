@@ -32,6 +32,33 @@ test('password reset inbox requires the E2E secret and a test recipient', async 
   }
 });
 
+test('renders standard autocomplete attributes on forgot-password and reset-password forms', async ({
+  page,
+}) => {
+  await page.goto('/auth/forgot-password');
+  await page.waitForLoadState('networkidle');
+  const forgotEmail = page.locator('input[name="email"]');
+  await expect(forgotEmail).toHaveAttribute('type', 'email');
+  await expect(forgotEmail).toHaveAttribute('autocomplete', 'username');
+
+  await page.goto('/auth/reset-password?token=e2e-reset-token');
+  await page.waitForLoadState('networkidle');
+  const resetPassword = page.locator('input[name="password"]');
+  const resetToggle = resetPassword
+    .locator('..')
+    .locator('button[type="button"]');
+
+  await expect(resetPassword).toHaveAttribute('type', 'password');
+  await expect(resetPassword).toHaveAttribute('autocomplete', 'new-password');
+
+  await resetToggle.click();
+  await expect(resetPassword).toHaveAttribute('type', 'text');
+  await expect(resetPassword).toHaveAttribute('autocomplete', 'new-password');
+  await resetToggle.click();
+  await expect(resetPassword).toHaveAttribute('type', 'password');
+  await expect(resetPassword).toHaveAttribute('autocomplete', 'new-password');
+});
+
 for (const prefix of ['', '/zh']) {
   test(`recovers a password through its emailed token and rejects replay (${prefix || 'en'})`, async ({
     page,

@@ -70,6 +70,7 @@ errors or page errors.
 | 2 | Home login modal opens | Open `/`, click the navbar login button, verify the login dialog and credential inputs are visible, and assert no browser errors. |
 | 3 | Mobile auth actions avoid hydration errors | Open the mobile navigation, verify its login and registration controls are usable, assert that it emits no nested-button hydration error, then verify the login control routes to `/auth/login`. |
 | 4 | Health check responds with pong | Call `/api/ping` and verify `{ "message": "pong" }`. |
+| 5 | Scroll-reveal sections stay accessible across JS, anchor, focus, and reduced-motion modes (`specs/scroll-reveal.spec.ts`) | Open `/#pricing` and `/` with JavaScript disabled and verify all `ScrollReveal` sections remain visible; with JavaScript enabled verify zero hydration/console errors, anchor loads keep in/above-viewport sections visible, below-fold sections reveal on scroll and immediately on keyboard focus, and `prefers-reduced-motion: reduce` keeps all sections immediately visible without animation. |
 
 ## 2. Authentication And Protected Routes
 
@@ -86,6 +87,7 @@ verified users.
 | 4 | Short registration password is rejected locally | Fill a seven-character password and verify the browser blocks submission before it requests `/api/auth/sign-up/email`. |
 | 5 | Non-admin cannot view admin pages | Sign in as a non-admin user, open `/admin/users`, and expect redirect to `/dashboard`. |
 | 6 | Admin can view users dashboard | Sign in as an admin E2E user, open `/admin/users`, verify the users dashboard shows the admin email, then open and close the user's detail drawer. |
+| 7 | Credential forms submit over POST without JavaScript | With JavaScript disabled, submit `/auth/login` and `/auth/register` natively. Verify requests use `POST`, credentials never appear in any request or redirected URL, invalid credentials redirect back with an error alert, valid login sets the session and redirects to the validated `callbackUrl` (falling back safely on external URLs), and valid registration creates the account and redirects to the check-email state. |
 
 ### Private query cache isolation
 
@@ -192,3 +194,29 @@ but no external provider is contacted.
 |---|---|---|
 | 1 | User subscribes and unsubscribes | Sign in, open `/settings/notifications`, verify the switch starts off (signup auto-subscribe is skipped in E2E mode), toggle it on, toggle it off, toggle it on again, reload, and verify the persisted on state. |
 | 2 | Waitlist subscribes an address | Open `/waitlist`, submit a test address, verify the request succeeds and the form resets. |
+
+## Mobile navigation
+
+**File:** `specs/navbar-mobile.spec.ts` | **Priority:** P1
+
+Verifies narrow-viewport navigation both after hydration (mouse, keyboard, and
+touch) and before hydration with JavaScript disabled.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | Hydrated modal focus and dismissal | Open the mobile drawer on a narrow viewport, verify focus stays trapped across Tab/Shift+Tab, Escape and close button restore focus to the toggle, collapsible groups work by keyboard without hydration or nested-button warnings, auth links remain reachable, and resizing to desktop dismisses the drawer. |
+| 2 | SSR progressive-enhancement fallback without JavaScript | Load a marketing subpage on a narrow viewport with JavaScript disabled. Verify the brand link navigates back to `/`, opening the native `<details>/<summary>` fallback exposes core top-level, grouped, and auth navigation links, and navigating through them works without JavaScript. |
+
+## Keyboard Focus Visibility
+
+**File:** `specs/keyboard-focus.spec.ts` | **Priority:** P1
+
+Verifies that keyboard `:focus-visible` outlines remain visible and distinct from
+unfocused and active states in light mode, dark mode, and `forced-colors: active`
+mode across custom and ghost interactive controls.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | AI preset buttons show keyboard focus outlines | Open `/ai#image-captioning` in light, dark, and forced-colors modes, move keyboard focus across both inactive and selected preset buttons, and verify a visible non-zero `:focus-visible` outline. |
+| 2 | Login password visibility toggle shows keyboard focus outline | Open `/auth/login` in light, dark, and forced-colors modes, Tab from the password input to the visibility toggle button, and verify a visible non-zero `:focus-visible` outline. |
+| 3 | Mobile menu trigger and close button show keyboard focus outlines | Open `/` at a mobile viewport in light, dark, and forced-colors modes, reach the mobile menu trigger by keyboard, open the menu, verify the close button and restored trigger each show a visible non-zero `:focus-visible` outline. |

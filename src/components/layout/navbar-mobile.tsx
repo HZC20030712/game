@@ -58,7 +58,6 @@ export function NavbarMobile({ className, ...props }: NavbarMobileProps) {
     media.addEventListener('change', closeOnDesktop);
     return () => media.removeEventListener('change', closeOnDesktop);
   }, []);
-  if (!mounted) return null;
   const brandLink = (
     <Link to="/" className="flex items-center gap-2">
       <Logo />
@@ -67,6 +66,135 @@ export function NavbarMobile({ className, ...props }: NavbarMobileProps) {
       </span>
     </Link>
   );
+  if (!mounted) {
+    return (
+      <div
+        data-testid="mobile-nav-fallback"
+        className={cn('relative flex items-center justify-between', className)}
+        {...props}
+      >
+        {brandLink}
+
+        <details>
+          <summary
+            data-testid="mobile-nav-fallback-toggle"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'icon' }),
+              'size-8 cursor-pointer list-none rounded-md border border-border [&::-webkit-details-marker]:hidden'
+            )}
+          >
+            <IconMenu2 className="size-4" aria-hidden="true" />
+            <span className="sr-only">{m.common_toggle_menu()}</span>
+          </summary>
+
+          <nav
+            data-testid="mobile-nav-fallback-menu"
+            aria-label={m.common_mobile_navigation()}
+            className="absolute inset-x-0 top-full z-50 mt-4 max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-lg border bg-background p-4 shadow-lg"
+          >
+            <div className="flex flex-col items-start gap-4">
+              {websiteConfig.auth?.enable && (
+                <div className="flex w-full flex-col gap-3">
+                  <Link
+                    to={Routes.Login}
+                    className={cn(
+                      buttonVariants({ variant: 'outline', size: 'lg' }),
+                      'w-full'
+                    )}
+                  >
+                    {m.auth_common_login()}
+                  </Link>
+                  <Link
+                    to={Routes.Register}
+                    className={cn(buttonVariants({ size: 'lg' }), 'w-full')}
+                  >
+                    {m.auth_common_signup()}
+                  </Link>
+                </div>
+              )}
+
+              <ul className="w-full space-y-1">
+                {menuLinks?.map((item) => {
+                  const active = item.href
+                    ? isLinkActive(item.href, pathname)
+                    : item.items?.some((sub) =>
+                        isLinkActive(sub.href, pathname)
+                      );
+                  return (
+                    <li key={item.title} className="py-1">
+                      {item.items ? (
+                        <div className="space-y-1">
+                          <p
+                            className={cn(
+                              'px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground',
+                              active && 'text-foreground'
+                            )}
+                          >
+                            {item.title}
+                          </p>
+                          <ul className="space-y-1 pl-2">
+                            {item.items.map((sub) => {
+                              const subActive = isLinkActive(
+                                sub.href,
+                                pathname
+                              );
+                              return (
+                                <li key={sub.title}>
+                                  <Link
+                                    to={sub.href ?? '#'}
+                                    target={sub.external ? '_blank' : undefined}
+                                    rel={
+                                      sub.external
+                                        ? 'noopener noreferrer'
+                                        : undefined
+                                    }
+                                    aria-current={
+                                      subActive ? 'page' : undefined
+                                    }
+                                    className={cn(
+                                      mobileSubLinkClass,
+                                      subActive && mobileLinkActiveClass
+                                    )}
+                                  >
+                                    {sub.icon ? (
+                                      <sub.icon
+                                        className="size-4 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    ) : null}
+                                    {sub.title}
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : (
+                        <Link
+                          to={item.href ?? '#'}
+                          target={item.external ? '_blank' : undefined}
+                          rel={
+                            item.external ? 'noopener noreferrer' : undefined
+                          }
+                          aria-current={active ? 'page' : undefined}
+                          className={cn(
+                            mobileLinkClass,
+                            active && mobileLinkActiveClass
+                          )}
+                        >
+                          {item.title}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </nav>
+        </details>
+      </div>
+    );
+  }
   const userButton =
     websiteConfig.auth?.enable &&
     (isPending ? (

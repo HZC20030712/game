@@ -85,7 +85,11 @@ export function ResetPasswordForm({
       bottomButtonHref={Routes.Login}
     >
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form
+          method="post"
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="space-y-6"
+        >
           <div className="space-y-4">
             <FormField
               control={form.control}
@@ -100,6 +104,7 @@ export function ResetPasswordForm({
                         disabled={isPending}
                         placeholder={m.auth_reset_password_placeholder_password()}
                         type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         className="pr-10"
                       />
                     </FormControl>

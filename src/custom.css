@@ -61,10 +61,15 @@
   animation-delay: 500ms;
 }
 
-/* Scroll-reveal: hidden until in view */
+/* Scroll-reveal: progressively hidden below fold after hydration until in view */
 .reveal-hidden {
   opacity: 0;
   transform: translateY(20px);
+}
+
+.reveal-hidden:focus-within {
+  opacity: 1;
+  transform: none;
 }
 
 .reveal-visible {
@@ -73,51 +78,28 @@
 
 /* ── Global interaction polish ── */
 
-/* Smooth focus-visible ring for all focusable elements */
+/* Visible keyboard focus indicator across interactive controls */
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-  border-radius: var(--radius);
 }
 
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-button:focus-visible,
-[role="button"]:focus-visible,
-[role="checkbox"]:focus-visible,
-[role="combobox"]:focus-visible,
-[role="radio"]:focus-visible,
-[role="slider"]:focus-visible,
-[role="switch"]:focus-visible,
-[tabindex]:focus-visible {
+/* Delegate focus outline from borderless inner controls to InputGroup */
+[data-slot="input-group"]:has([data-slot="input-group-control"]:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+[data-slot="input-group"] [data-slot="input-group-control"]:focus-visible {
   outline: none;
 }
 
-:is(
-    [class*="focus-visible:ring"]:focus-visible,
-    [class*="focus:ring"]:focus,
-    [class*="focus-within:ring"]:focus-within,
-    [class*="hover:ring"]:hover,
-    [class*="active:ring"]:active,
-    [class*="aria-invalid:ring"][aria-invalid="true"],
-    [class*="has-aria-invalid:ring"]:has([aria-invalid="true"]),
-    [class*="has-[[data-slot][aria-invalid=true]]:ring"]:has(
-        [data-slot][aria-invalid="true"]
-      )
-  ):not(
-    :is(
-        [data-slot="input"]:focus-visible,
-        [data-slot="textarea"]:focus-visible,
-        [data-slot="select-trigger"]:focus-visible,
-        [data-slot="input-group"]:has(
-            [data-slot="input-group-control"]:focus-visible
-          )
-      )
-  ) {
-  --tw-ring-offset-shadow: 0 0 #0000 !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
-  --tw-inset-ring-shadow: 0 0 #0000 !important;
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-slot="input-group"] [data-slot="input-group-control"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 /* Smooth transitions for all links and buttons */
@@ -145,6 +127,13 @@ button,
     animation: none !important;
   }
 
+  .reveal-hidden {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
   .reveal-hidden {
     opacity: 1;
     transform: none;

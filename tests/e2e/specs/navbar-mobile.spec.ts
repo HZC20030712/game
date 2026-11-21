@@ -59,17 +59,18 @@ for (const touch of [false, true]) {
     test('operates groups by keyboard and closes after navigation without button warnings', async ({
       page,
     }) => {
-      const buttonWarnings: string[] = [];
+      const warnings: string[] = [];
       page.on('console', (message) => {
         if (
           ['warning', 'error'].includes(message.type()) &&
-          /nativeButton|Base UI.*button/i.test(message.text())
+          /nativeButton|Base UI.*button|hydrat/i.test(message.text())
         ) {
-          buttonWarnings.push(message.text());
+          warnings.push(message.text());
         }
       });
       await page.goto('/');
       await openMenu(page);
+      await expect(page.getByTestId('mobile-nav-fallback')).toHaveCount(0);
       const dialog = page.getByTestId('mobile-navigation');
       const group = dialog.getByTestId('mobile-nav-group-pages');
       await group.focus();
@@ -85,7 +86,7 @@ for (const touch of [false, true]) {
       await openMenu(page);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
-      expect(buttonWarnings).toEqual([]);
+      expect(warnings).toEqual([]);
     });
 
     test('keeps login and registration routes reachable', async ({ page }) => {
@@ -116,3 +117,57 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+test.describe('mobile navigation without JavaScript', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    javaScriptEnabled: false,
+  });
+
+  test('renders brand link and native details navigation on narrow viewports', async ({
+    page,
+  }) => {
+    await page.goto('/about');
+
+    const fallback = page.getByTestId('mobile-nav-fallback');
+    await expect(fallback).toBeVisible();
+    await expect(page.getByTestId('mobile-nav-toggle')).toHaveCount(0);
+
+    const brandLink = fallback.locator('a[href="/"]');
+    await expect(brandLink).toBeVisible();
+
+    const toggle = fallback.getByTestId('mobile-nav-fallback-toggle');
+    const menu = fallback.getByTestId('mobile-nav-fallback-menu');
+    await expect(toggle).toBeVisible();
+    await expect(menu).toBeHidden();
+
+    await toggle.click();
+    await expect(menu).toBeVisible();
+
+    for (const href of [
+      '/pricing',
+      '/blog',
+      '/about',
+      '/auth/login',
+      '/auth/register',
+    ]) {
+      await expect(menu.locator(`a[href="${href}"]`)).toBeVisible();
+    }
+
+    await menu.locator('a[href="/pricing"]').click();
+    await expect(page).toHaveURL(/\/pricing\/?$/);
+
+    await page
+      .getByTestId('mobile-nav-fallback')
+      .locator('a[href="/"]')
+      .click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const homeFallback = page.getByTestId('mobile-nav-fallback');
+    await homeFallback.getByTestId('mobile-nav-fallback-toggle').click();
+    const homeMenu = homeFallback.getByTestId('mobile-nav-fallback-menu');
+    await expect(homeMenu).toBeVisible();
+    await homeMenu.locator('a[href="/auth/login"]').click();
+    await expect(page).toHaveURL(/\/auth\/login\/?$/);
+  });
+});

@@ -65,11 +65,13 @@ export function LoginForm({
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [success, setSuccess] = useState<string | undefined>(undefined);
+  const [dismissedUrlFeedback, setDismissedUrlFeedback] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const credentialLoginEnabled =
     websiteConfig.auth?.enableCredentialLogin ?? false;
+  const loginAction = getPathWithLocale(Routes.Login);
   const LoginSchema = z.object({
     email: z.email({ message: m.auth_login_email_required() }),
     password: z.string().min(1, { message: m.auth_login_password_required() }),
@@ -79,7 +81,7 @@ export function LoginForm({
     defaultValues: { email: '', password: '' },
   });
   const urlError =
-    typeof search.error === 'string'
+    !dismissedUrlFeedback && typeof search.error === 'string'
       ? getAuthErrorMessage({ code: search.error })
       : undefined;
   const onSubmit = async (values: z.infer<typeof LoginSchema>) => {
@@ -92,6 +94,7 @@ export function LoginForm({
       {
         onRequest: () => {
           setIsPending(true);
+          setDismissedUrlFeedback(true);
           setError('');
           setSuccess('');
           setVerificationEmail('');
@@ -124,9 +127,12 @@ export function LoginForm({
         <Form {...form}>
           <form
             data-testid="auth-login-form"
+            method="post"
+            action={loginAction}
             onSubmit={form.handleSubmit(onSubmit)}
             className="space-y-6"
           >
+            <input type="hidden" name="callbackUrl" value={callbackUrl} />
             <div className="space-y-4">
               <FormField
                 control={form.control}
@@ -140,6 +146,7 @@ export function LoginForm({
                         disabled={isPending}
                         placeholder={m.auth_login_placeholder_email()}
                         type="email"
+                        autoComplete="username"
                       />
                     </FormControl>
                     <FormMessage />
@@ -167,10 +174,12 @@ export function LoginForm({
                           disabled={isPending}
                           placeholder={m.auth_login_placeholder_password()}
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
                           className="pr-10"
                         />
                       </FormControl>
                       <Button
+                        data-testid="auth-login-password-toggle"
                         type="button"
                         variant="ghost"
                         size="sm"

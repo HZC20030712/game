@@ -45,7 +45,7 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 function maskApiKey(start: string | null | undefined): string {
   if (!start) return '••••••••••••••••';
   return `${start}••••••••••••`;
@@ -213,14 +213,20 @@ export function ApiKeysTable({
     enableMultiSort: false,
   });
   const handleCreate = async () => {
-    if (!newKeyName.trim()) return;
-    const result = await onCreate(newKeyName.trim());
+    const trimmedName = newKeyName.trim();
+    if (!trimmedName || creating) return;
+    const result = await onCreate(trimmedName);
     setNewKeyName('');
     setCreateDialogOpen(false);
     if (result?.key) {
       setNewKeyValue(result.key);
       setNewKeyDialogOpen(true);
     }
+  };
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (creating || !newKeyName.trim()) return;
+    void handleCreate();
   };
   const handleCopyKey = async () => {
     await navigator.clipboard.writeText(newKeyValue);
@@ -254,41 +260,41 @@ export function ApiKeysTable({
                 {m.settings_api_keys_create_dialog_description()}
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="flex items-center gap-4">
-                <Label htmlFor="key-name" className="shrink-0">
-                  {m.settings_api_keys_key_name_label()}
-                </Label>
-                <Input
-                  id="key-name"
-                  placeholder={m.settings_api_keys_key_name_placeholder()}
-                  value={newKeyName}
-                  onChange={(e) => setNewKeyName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !creating) handleCreate();
-                  }}
-                  disabled={creating}
-                />
+            <form method="post" onSubmit={handleSubmit} className="grid gap-4">
+              <div className="grid gap-4 py-4">
+                <div className="flex items-center gap-4">
+                  <Label htmlFor="key-name" className="shrink-0">
+                    {m.settings_api_keys_key_name_label()}
+                  </Label>
+                  <Input
+                    id="key-name"
+                    placeholder={m.settings_api_keys_key_name_placeholder()}
+                    value={newKeyName}
+                    onChange={(e) => setNewKeyName(e.target.value)}
+                    disabled={creating}
+                  />
+                </div>
               </div>
-            </div>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setCreateDialogOpen(false)}
-                disabled={creating}
-              >
-                {m.settings_api_keys_cancel()}
-              </Button>
-              <Button
-                data-testid="api-key-create-submit"
-                onClick={handleCreate}
-                disabled={creating}
-              >
-                {creating
-                  ? m.settings_api_keys_creating()
-                  : m.settings_api_keys_create()}
-              </Button>
-            </DialogFooter>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCreateDialogOpen(false)}
+                  disabled={creating}
+                >
+                  {m.settings_api_keys_cancel()}
+                </Button>
+                <Button
+                  type="submit"
+                  data-testid="api-key-create-submit"
+                  disabled={creating}
+                >
+                  {creating
+                    ? m.settings_api_keys_creating()
+                    : m.settings_api_keys_create()}
+                </Button>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
       </div>
