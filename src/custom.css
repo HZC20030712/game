@@ -61,10 +61,15 @@
   animation-delay: 500ms;
 }
 
-/* Scroll-reveal: hidden until in view */
+/* Scroll-reveal: progressively hidden below fold after hydration until in view */
 .reveal-hidden {
   opacity: 0;
   transform: translateY(20px);
+}
+
+.reveal-hidden:focus-within {
+  opacity: 1;
+  transform: none;
 }
 
 .reveal-visible {
@@ -122,6 +127,13 @@ button,
     animation: none !important;
   }
 
+  .reveal-hidden {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
   .reveal-hidden {
     opacity: 1;
     transform: none;

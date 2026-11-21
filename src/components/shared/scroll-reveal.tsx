@@ -2,7 +2,7 @@ import { useInView } from '@/hooks/use-in-view';
 import { cn } from '@/lib/utils';
 
 interface ScrollRevealProps {
-  children: React.ReactNode;
+  children?: React.ReactNode;
   className?: string;
   delay?: number;
   as?: React.ElementType;
@@ -14,13 +14,25 @@ export function ScrollReveal({
   delay = 0,
   as: Component = 'div',
 }: ScrollRevealProps) {
-  const { ref, isInView } = useInView();
+  const { ref, revealState } = useInView();
+
+  const revealClassName =
+    revealState === 'hidden'
+      ? 'reveal-hidden'
+      : revealState === 'revealed'
+        ? 'reveal-visible'
+        : undefined;
 
   return (
     <Component
       ref={ref}
-      className={cn(isInView ? 'reveal-visible' : 'reveal-hidden', className)}
-      style={delay > 0 ? { animationDelay: `${delay}ms` } : undefined}
+      data-scroll-reveal={revealState}
+      className={cn(revealClassName, className)}
+      style={
+        revealState === 'revealed' && delay > 0
+          ? { animationDelay: `${delay}ms` }
+          : undefined
+      }
     >
       {children}
     </Component>

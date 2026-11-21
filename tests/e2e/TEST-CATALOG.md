@@ -70,6 +70,7 @@ errors or page errors.
 | 2 | Home login modal opens | Open `/`, click the navbar login button, verify the login dialog and credential inputs are visible, and assert no browser errors. |
 | 3 | Mobile auth actions avoid hydration errors | Open the mobile navigation, verify its login and registration controls are usable, assert that it emits no nested-button hydration error, then verify the login control routes to `/auth/login`. |
 | 4 | Health check responds with pong | Call `/api/ping` and verify `{ "message": "pong" }`. |
+| 5 | Scroll-reveal sections stay accessible across JS, anchor, focus, and reduced-motion modes (`specs/scroll-reveal.spec.ts`) | Open `/#pricing` and `/` with JavaScript disabled and verify all `ScrollReveal` sections remain visible; with JavaScript enabled verify zero hydration/console errors, anchor loads keep in/above-viewport sections visible, below-fold sections reveal on scroll and immediately on keyboard focus, and `prefers-reduced-motion: reduce` keeps all sections immediately visible without animation. |
 
 ## 2. Authentication And Protected Routes
 
