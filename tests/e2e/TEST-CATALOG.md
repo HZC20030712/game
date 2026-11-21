@@ -205,3 +205,17 @@ touch) and before hydration with JavaScript disabled.
 |---|---|---|
 | 1 | Hydrated modal focus and dismissal | Open the mobile drawer on a narrow viewport, verify focus stays trapped across Tab/Shift+Tab, Escape and close button restore focus to the toggle, collapsible groups work by keyboard without hydration or nested-button warnings, auth links remain reachable, and resizing to desktop dismisses the drawer. |
 | 2 | SSR progressive-enhancement fallback without JavaScript | Load a marketing subpage on a narrow viewport with JavaScript disabled. Verify the brand link navigates back to `/`, opening the native `<details>/<summary>` fallback exposes core top-level, grouped, and auth navigation links, and navigating through them works without JavaScript. |
+
+## Keyboard Focus Visibility
+
+**File:** `specs/keyboard-focus.spec.ts` | **Priority:** P1
+
+Verifies that keyboard `:focus-visible` outlines remain visible and distinct from
+unfocused and active states in light mode, dark mode, and `forced-colors: active`
+mode across custom and ghost interactive controls.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | AI preset buttons show keyboard focus outlines | Open `/ai#image-captioning` in light, dark, and forced-colors modes, move keyboard focus across both inactive and selected preset buttons, and verify a visible non-zero `:focus-visible` outline. |
+| 2 | Login password visibility toggle shows keyboard focus outline | Open `/auth/login` in light, dark, and forced-colors modes, Tab from the password input to the visibility toggle button, and verify a visible non-zero `:focus-visible` outline. |
+| 3 | Mobile menu trigger and close button show keyboard focus outlines | Open `/` at a mobile viewport in light, dark, and forced-colors modes, reach the mobile menu trigger by keyboard, open the menu, verify the close button and restored trigger each show a visible non-zero `:focus-visible` outline. |

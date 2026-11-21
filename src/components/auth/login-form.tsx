@@ -179,6 +179,7 @@ export function LoginForm({
                         />
                       </FormControl>
                       <Button
+                        data-testid="auth-login-password-toggle"
                         type="button"
                         variant="ghost"
                         size="sm"

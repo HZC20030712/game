@@ -248,7 +248,7 @@ export function UserDetailViewer({ user }: UserDetailViewerProps) {
                     type="button"
                     onClick={() => setCalendarOpen((o) => !o)}
                     className={cn(
-                      'flex h-9 w-full items-center justify-start gap-1.5 px-2.5 text-sm font-normal outline-none hover:bg-muted hover:text-foreground rounded-lg',
+                      'flex h-9 w-full items-center justify-start gap-1.5 px-2.5 text-sm font-normal hover:bg-muted hover:text-foreground rounded-lg',
                       !banExpiresAt && 'text-muted-foreground'
                     )}
                   >

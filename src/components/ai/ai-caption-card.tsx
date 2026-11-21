@@ -13,6 +13,7 @@ import {
 import { WORKERS_AI_MODELS } from '@/config/ai-models';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 const MAX_BYTES = 1000000; // 1 MB upload cap
 export function AiCaptionCard() {
   const promptPresets = [
@@ -140,18 +141,21 @@ export function AiCaptionCard() {
                 {m.ai_page_caption_prompt_label()}
               </Label>
               <div className="flex flex-wrap gap-2">
-                {promptPresets.map((preset) => {
+                {promptPresets.map((preset, index) => {
                   const isActive = prompt === preset;
                   return (
                     <button
                       key={preset}
+                      data-testid={`ai-caption-preset-${index}`}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => setPrompt(preset)}
-                      className={
+                      className={cn(
+                        'cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
                         isActive
-                          ? 'rounded-full border border-primary bg-primary px-3 py-1 text-xs text-primary-foreground'
-                          : 'rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted'
-                      }
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'
+                      )}
                     >
                       {preset.length > 28 ? `${preset.slice(0, 28)}…` : preset}
                     </button>
