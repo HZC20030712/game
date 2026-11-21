@@ -193,3 +193,15 @@ but no external provider is contacted.
 |---|---|---|
 | 1 | User subscribes and unsubscribes | Sign in, open `/settings/notifications`, verify the switch starts off (signup auto-subscribe is skipped in E2E mode), toggle it on, toggle it off, toggle it on again, reload, and verify the persisted on state. |
 | 2 | Waitlist subscribes an address | Open `/waitlist`, submit a test address, verify the request succeeds and the form resets. |
+
+## Mobile navigation
+
+**File:** `specs/navbar-mobile.spec.ts` | **Priority:** P1
+
+Verifies narrow-viewport navigation both after hydration (mouse, keyboard, and
+touch) and before hydration with JavaScript disabled.
+
+| # | Test name | Flow |
+|---|---|---|
+| 1 | Hydrated modal focus and dismissal | Open the mobile drawer on a narrow viewport, verify focus stays trapped across Tab/Shift+Tab, Escape and close button restore focus to the toggle, collapsible groups work by keyboard without hydration or nested-button warnings, auth links remain reachable, and resizing to desktop dismisses the drawer. |
+| 2 | SSR progressive-enhancement fallback without JavaScript | Load a marketing subpage on a narrow viewport with JavaScript disabled. Verify the brand link navigates back to `/`, opening the native `<details>/<summary>` fallback exposes core top-level, grouped, and auth navigation links, and navigating through them works without JavaScript. |
