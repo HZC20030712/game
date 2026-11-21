@@ -2,6 +2,7 @@ import { m } from '@/locale/paraglide/messages';
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { LoginForm } from '@/components/auth/login-form';
 import { authClient } from '@/auth/client';
+import { handleLoginFormPost } from '@/auth/form-submit-handlers';
 import { guestRouteMiddleware } from '@/middlewares/guest-middleware';
 import { websiteConfig } from '@/config/website';
 import { DEFAULT_LOGIN_REDIRECT, Routes } from '@/lib/routes';
@@ -42,6 +43,9 @@ export const Route = createFileRoute('/auth/login')({
   server: {
     // Server-side navigation: check session in server, 302 redirect
     middleware: [guestRouteMiddleware],
+    handlers: {
+      POST: ({ request }) => handleLoginFormPost(request),
+    },
   },
   head: () => ({
     meta: [

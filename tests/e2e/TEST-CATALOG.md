@@ -86,6 +86,7 @@ verified users.
 | 4 | Short registration password is rejected locally | Fill a seven-character password and verify the browser blocks submission before it requests `/api/auth/sign-up/email`. |
 | 5 | Non-admin cannot view admin pages | Sign in as a non-admin user, open `/admin/users`, and expect redirect to `/dashboard`. |
 | 6 | Admin can view users dashboard | Sign in as an admin E2E user, open `/admin/users`, verify the users dashboard shows the admin email, then open and close the user's detail drawer. |
+| 7 | Credential forms submit over POST without JavaScript | With JavaScript disabled, submit `/auth/login` and `/auth/register` natively. Verify requests use `POST`, credentials never appear in any request or redirected URL, invalid credentials redirect back with an error alert, valid login sets the session and redirects to the validated `callbackUrl` (falling back safely on external URLs), and valid registration creates the account and redirects to the check-email state. |
 
 ### Private query cache isolation
 

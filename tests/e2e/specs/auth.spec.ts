@@ -196,3 +196,143 @@ test('keeps verification resend available after a delivery error', async ({
   expect((await recovered).status()).toBe(200);
   await expect(page.getByTestId('auth-resend-verification')).toBeDisabled();
 });
+
+test.describe('no-JavaScript native POST authentication', () => {
+  test.afterAll(async ({ request }) => {
+    await cleanupE2EUsers(request);
+  });
+
+  test('submits login and registration via POST without leaking credentials into URLs', async ({
+    browser,
+    request,
+  }) => {
+    const existing = await registerE2EUser(request);
+    const created = createE2EUser();
+    const baseURL = test.info().project.use.baseURL;
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      baseURL,
+    });
+
+    try {
+      const page = await context.newPage();
+      const recordedRequests: Array<{ method: string; url: string }> = [];
+      page.on('request', (req) => {
+        recordedRequests.push({ method: req.method(), url: req.url() });
+      });
+
+      const assertNoCredentialsInUrls = (email: string, password: string) => {
+        const sensitive = [
+          email,
+          encodeURIComponent(email),
+          password,
+          encodeURIComponent(password),
+        ];
+        for (const candidate of sensitive) {
+          expect(page.url()).not.toContain(candidate);
+          for (const req of recordedRequests) {
+            expect(req.url).not.toContain(candidate);
+          }
+        }
+      };
+
+      // 1. Invalid login over native POST redirects back with an alert, never GET with credentials.
+      await page.goto(
+        '/auth/login?callbackUrl=%2Fsettings%2Fprofile%3Ffrom%3Dnojs'
+      );
+      const loginForm = page.getByTestId('auth-login-form');
+      await expect(loginForm).toHaveAttribute('method', /post/i);
+      const wrongPassword = 'WrongNoJsPassword!123';
+      await loginForm.locator('input[name="email"]').fill(existing.email);
+      await loginForm.locator('input[name="password"]').fill(wrongPassword);
+      await Promise.all([
+        page.waitForURL((url) => url.pathname === '/auth/login'),
+        loginForm.locator('button[type="submit"]').click(),
+      ]);
+      expect(
+        recordedRequests.some(
+          (req) =>
+            req.method === 'POST' && new URL(req.url).pathname === '/auth/login'
+        )
+      ).toBe(true);
+      expect(new URL(page.url()).searchParams.get('error')).toBe(
+        'invalid_email_or_password'
+      );
+      await expect(page.locator('[role="alert"]')).toBeVisible();
+      assertNoCredentialsInUrls(existing.email, wrongPassword);
+
+      // 2. Valid login over native POST sets the session cookie and honors the safe callbackUrl.
+      await loginForm.locator('input[name="email"]').fill(existing.email);
+      await loginForm.locator('input[name="password"]').fill(existing.password);
+      await Promise.all([
+        page.waitForURL(
+          (url) =>
+            `${url.pathname}${url.search}` === '/settings/profile?from=nojs'
+        ),
+        loginForm.locator('button[type="submit"]').click(),
+      ]);
+      assertNoCredentialsInUrls(existing.email, existing.password);
+      const session = await (
+        await context.request.get('/api/auth/get-session')
+      ).json();
+      expect(session?.user?.email).toBe(existing.email);
+
+      // 3. Valid registration over native POST creates the account and redirects to check_email.
+      await context.clearCookies();
+      await page.goto(
+        '/zh/auth/register?callbackUrl=https%3A%2F%2Foutside.example.test'
+      );
+      const registerForm = page.getByTestId('auth-register-form');
+      await expect(registerForm).toHaveAttribute('method', /post/i);
+      await registerForm.locator('input[name="name"]').fill(created.name);
+      await registerForm.locator('input[name="email"]').fill(created.email);
+      await registerForm
+        .locator('input[name="password"]')
+        .fill(created.password);
+      await Promise.all([
+        page.waitForURL((url) => url.pathname === '/zh/auth/register'),
+        registerForm.locator('button[type="submit"]').click(),
+      ]);
+      expect(
+        recordedRequests.some(
+          (req) =>
+            req.method === 'POST' &&
+            new URL(req.url).pathname === '/zh/auth/register'
+        )
+      ).toBe(true);
+      const registerUrl = new URL(page.url());
+      expect(registerUrl.searchParams.get('status')).toBe('check_email');
+      expect(registerUrl.searchParams.get('callbackUrl')).toBeNull();
+      await expect(page.locator('output')).toBeVisible();
+      assertNoCredentialsInUrls(created.email, created.password);
+
+      // 4. Verify the newly registered user can log in after email verification.
+      await updateE2EUser(request, {
+        email: created.email,
+        emailVerified: true,
+        role: 'user',
+      });
+      await page.goto(
+        '/zh/auth/login?callbackUrl=https%3A%2F%2Foutside.example.test'
+      );
+      await page
+        .getByTestId('auth-login-form')
+        .locator('input[name="email"]')
+        .fill(created.email);
+      await page
+        .getByTestId('auth-login-form')
+        .locator('input[name="password"]')
+        .fill(created.password);
+      await Promise.all([
+        page.waitForURL((url) => url.pathname === '/zh/dashboard'),
+        page
+          .getByTestId('auth-login-form')
+          .locator('button[type="submit"]')
+          .click(),
+      ]);
+      assertNoCredentialsInUrls(created.email, created.password);
+    } finally {
+      await context.close();
+    }
+  });
+});

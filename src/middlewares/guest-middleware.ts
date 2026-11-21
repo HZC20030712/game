@@ -12,9 +12,11 @@ import { websiteConfig } from '@/config/website';
  * Unverified users can stay on login/register to recover verification.
  */
 export const guestRouteMiddleware = createMiddleware().server(
-  async ({ next }) => {
+  async ({ next, request }) => {
+    const statusCode =
+      request.method === 'GET' || request.method === 'HEAD' ? undefined : 303;
     if (!websiteConfig.auth?.enable) {
-      throw redirect({ to: Routes.Root });
+      throw redirect({ to: Routes.Root, statusCode });
     }
 
     const headers = getRequestHeaders();
@@ -26,6 +28,7 @@ export const guestRouteMiddleware = createMiddleware().server(
           getRequestUrl().searchParams.get('callbackUrl'),
           getPathWithLocale(DEFAULT_LOGIN_REDIRECT)
         ),
+        statusCode,
       });
     }
 

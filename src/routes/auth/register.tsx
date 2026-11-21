@@ -2,6 +2,7 @@ import { m } from '@/locale/paraglide/messages';
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { RegisterForm } from '@/components/auth/register-form';
 import { authClient } from '@/auth/client';
+import { handleRegisterFormPost } from '@/auth/form-submit-handlers';
 import { guestRouteMiddleware } from '@/middlewares/guest-middleware';
 import { websiteConfig } from '@/config/website';
 import { DEFAULT_LOGIN_REDIRECT, Routes } from '@/lib/routes';
@@ -11,7 +12,7 @@ import { getPathWithLocale } from '@/lib/urls';
 export const Route = createFileRoute('/auth/register')({
   validateSearch: (
     search: Record<string, unknown>
-  ): { callbackUrl?: string; error?: string } => ({
+  ): { callbackUrl?: string; error?: string; status?: 'check_email' } => ({
     callbackUrl:
       typeof search.callbackUrl === 'string'
         ? getSafeAuthReturnUrl(
@@ -20,6 +21,7 @@ export const Route = createFileRoute('/auth/register')({
           )
         : undefined,
     error: typeof search.error === 'string' ? search.error : undefined,
+    status: search.status === 'check_email' ? 'check_email' : undefined,
   }),
   beforeLoad: async ({ search }) => {
     if (!websiteConfig.auth?.enable) {
@@ -42,6 +44,9 @@ export const Route = createFileRoute('/auth/register')({
   server: {
     // Server-side navigation: check session in server, 302 redirect
     middleware: [guestRouteMiddleware],
+    handlers: {
+      POST: ({ request }) => handleRegisterFormPost(request),
+    },
   },
   head: () => ({
     meta: [

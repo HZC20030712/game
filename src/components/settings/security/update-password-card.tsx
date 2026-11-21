@@ -92,6 +92,7 @@ export function UpdatePasswordCard({ className }: UpdatePasswordCardProps) {
       </CardHeader>
       <Form {...form}>
         <form
+          method="post"
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col flex-1"
         >

@@ -7,6 +7,7 @@ import { getAuthErrorMessage } from '@/lib/locale';
 import { m } from '@/locale/paraglide/messages';
 import { AuthCard } from '@/components/auth/auth-card';
 import { FormError } from '@/components/shared/form-error';
+import { FormSuccess } from '@/components/shared/form-success';
 import { Button } from '@/components/ui/button';
 import {
   Form,
@@ -41,11 +42,21 @@ export function RegisterForm({
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [success, setSuccess] = useState<string | undefined>(undefined);
+  const [dismissedUrlFeedback, setDismissedUrlFeedback] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const credentialLoginEnabled =
     websiteConfig.auth?.enableCredentialLogin ?? true;
+  const registerAction = getPathWithLocale(Routes.Register);
+  const urlError =
+    !dismissedUrlFeedback && typeof search.error === 'string'
+      ? getAuthErrorMessage({ code: search.error })
+      : undefined;
+  const urlSuccess =
+    !dismissedUrlFeedback && search.status === 'check_email'
+      ? m.auth_register_check_email()
+      : undefined;
   const RegisterSchema = z.object({
     email: z.email({ message: m.auth_register_email_required() }),
     password: z
@@ -68,6 +79,7 @@ export function RegisterForm({
       {
         onRequest: () => {
           setIsPending(true);
+          setDismissedUrlFeedback(true);
           setError('');
           setSuccess('');
         },
@@ -94,7 +106,14 @@ export function RegisterForm({
     >
       {credentialLoginEnabled && (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <form
+            data-testid="auth-register-form"
+            method="post"
+            action={registerAction}
+            onSubmit={form.handleSubmit(onSubmit)}
+            className="space-y-6"
+          >
+            <input type="hidden" name="callbackUrl" value={callbackUrl} />
             <div className="space-y-4">
               <FormField
                 control={form.control}
@@ -172,7 +191,8 @@ export function RegisterForm({
                 )}
               />
             </div>
-            <FormError message={error} />
+            <FormError message={error || urlError || undefined} />
+            {!success && <FormSuccess message={urlSuccess} />}
 
             {success && (
               <ResendVerificationButton
