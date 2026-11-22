@@ -1,0 +1,7 @@
+# Ensure UTF-8 encoding for Markdown and plain-text static assets so browsers
+# do not fall back to Latin-1/Windows-1252 when rendering non-ASCII content.
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+
+/*.txt
+  Content-Type: text/plain; charset=utf-8

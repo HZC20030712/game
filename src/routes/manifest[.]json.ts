@@ -40,7 +40,7 @@ export const Route = createFileRoute('/manifest.json')({
         };
         return new Response(JSON.stringify(body), {
           headers: {
-            'Content-Type': 'application/manifest+json',
+            'Content-Type': 'application/manifest+json; charset=utf-8',
             'Cache-Control': 'public, max-age=3600',
           },
         });

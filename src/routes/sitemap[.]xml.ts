@@ -81,7 +81,7 @@ export const Route = createFileRoute('/sitemap.xml')({
 
         return new Response(sitemap, {
           headers: {
-            'Content-Type': 'application/xml',
+            'Content-Type': 'application/xml; charset=utf-8',
           },
         });
       },

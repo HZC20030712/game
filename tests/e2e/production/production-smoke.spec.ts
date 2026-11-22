@@ -49,6 +49,18 @@ test('production Worker serves SSR pages and the health API', async ({
   await expect(health).toBeOK();
   expect(await health.json()).toEqual({ message: 'pong' });
 
+  for (const [path, mediaType] of [
+    ['/robots.txt', 'text/plain'],
+    ['/manifest.json', 'application/manifest+json'],
+    ['/sitemap.xml', 'application/xml'],
+  ] as const) {
+    const res = await request.get(path);
+    await expect(res, `${path} should return 2xx`).toBeOK();
+    const contentType = res.headers()['content-type']?.toLowerCase() ?? '';
+    expect(contentType, path).toContain(mediaType);
+    expect(contentType, path).toContain('charset=utf-8');
+  }
+
   const testHelper = await request.delete('/api/e2e/users', {
     headers: { 'x-e2e-secret': 'local-e2e-secret' },
   });
