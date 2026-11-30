@@ -9,8 +9,7 @@ import {
 import { Analytics } from '@/components/analytics/analytics';
 import { CrispChat } from '@/components/chatbox/crisp-chat';
 import { ThemeProvider } from '@/components/theme/theme-provider';
-import { Navbar } from '@/components/layout/navbar';
-import { Footer } from '@/components/layout/footer';
+import { ArcadeSidebar } from '@/components/layout/arcade-sidebar';
 import { DefaultNotFound } from '@/components/layout/default-not-found';
 import { Toaster } from '@/components/shared/toaster';
 import { websiteConfig } from '@/config/website';
@@ -149,12 +148,14 @@ function RootComponent() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <Navbar scroll />
-      <main id="main-content" className="flex-1">
+    <div className="flex min-h-screen flex-col bg-[#0b0510] text-white md:flex-row">
+      <ArcadeSidebar />
+      <main
+        id="main-content"
+        className="min-w-0 flex-1 pb-20 md:pb-0 md:pl-[260px]"
+      >
         <Outlet />
       </main>
-      <Footer />
     </div>
   );
 }

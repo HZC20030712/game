@@ -48,17 +48,17 @@ export default defineConfig({
         headSamplingRate: 1,
       },
     },
-    domains: ['demo.tanstarter.dev'],
+    // domains: ['your-domain.com'],
     env: {
       VITE_BASE_URL: bindings.secret(),
       BETTER_AUTH_SECRET: bindings.secret(),
 
       DB: bindings.d1({
         name: 'mkfast-template',
-        id: 'dc34f04a-3445-4b5c-bf61-c4ec2328e239',
+        id: '004c5527-ce5d-43e5-be5b-054749aaf371',
       }),
       CACHE: bindings.kv({
-        id: 'd3433bea8e7549da914f1f76dc73573c',
+        id: '1e865c7cbb1c4d5a87411c4834e4b3c6',
       }),
       BUCKET: bindings.r2({
         name: 'mkfast-template',

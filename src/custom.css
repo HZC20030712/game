@@ -179,7 +179,54 @@ html::-webkit-scrollbar {
 /* ── Scrollbar styling ── */
 html {
   scrollbar-width: thin;
-  scrollbar-color: gray transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── Astrocade-inspired Play CTA shine sweep ── */
+@keyframes arcade-cta-shine {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  28%,
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+.arcade-play-cta {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ff4288 0%, #c42fed 115.37%);
+}
+
+.arcade-play-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  animation: arcade-cta-shine 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.arcade-sheet-shadow {
+  box-shadow:
+    4px 0 24px 0 rgba(255, 255, 255, 0.015),
+    8px 0 48px 0 rgba(255, 255, 255, 0.01),
+    16px 0 48px 0 rgba(0, 0, 0, 0.55);
 }
 
 /* custom markdown styles end */

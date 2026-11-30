@@ -86,3 +86,59 @@ export const userFilesRelations = relations(userFiles, ({ one }) => ({
     references: [user.id],
   }),
 }));
+
+/**
+ * Games catalog (populated from structured data pipeline / creators)
+ */
+export const games = sqliteTable(
+  'games',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    titleEn: text('title_en').notNull(),
+    titleZh: text('title_zh'),
+    taglineEn: text('tagline_en'),
+    taglineZh: text('tagline_zh'),
+    descriptionEn: text('description_en'),
+    descriptionZh: text('description_zh'),
+    creatorName: text('creator_name'),
+    creatorUrl: text('creator_url'),
+    playUrl: text('play_url').notNull(),
+    normalizedPlayUrl: text('normalized_play_url'),
+    coverUrl: text('cover_url'),
+    coverWebpUrl: text('cover_webp_url'),
+    sourceUrl: text('source_url').notNull(),
+    sourceSite: text('source_site').notNull().default('tryaigame'),
+    genresJson: text('genres_json').notNull().default('[]'),
+    platformsJson: text('platforms_json').notNull().default('[]'),
+    aiModelsJson: text('ai_models_json').notNull().default('[]'),
+    aiUsageJson: text('ai_usage_json').notNull().default('[]'),
+    engine: text('engine'),
+    pricingType: text('pricing_type').notNull().default('free'),
+    priceText: text('price_text'),
+    isOpenSource: integer('is_open_source', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    curationTier: text('curation_tier').notNull().default('tier1_embeddable'),
+    embeddable: integer('embeddable', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    embedReason: text('embed_reason'),
+    httpStatus: integer('http_status'),
+    releaseDate: text('release_date'),
+    trendingXRank: integer('trending_x_rank'),
+    trendingSteamRank: integer('trending_steam_rank'),
+    trendingSteamPlayers: integer('trending_steam_players'),
+    playCount: integer('play_count').notNull().default(0),
+    isPublished: integer('is_published', { mode: 'boolean' })
+      .notNull()
+      .default(true),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('games_curation_tier_idx').on(table.curationTier),
+    index('games_embeddable_idx').on(table.embeddable),
+    index('games_published_idx').on(table.isPublished),
+  ]
+);
