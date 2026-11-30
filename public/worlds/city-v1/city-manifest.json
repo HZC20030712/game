@@ -1,0 +1,216 @@
+{
+  "version": "city-v1.0.0",
+  "generatedAt": "2026-11-30T06:26:15.676Z",
+  "grid": "6x6",
+  "license": "CC0-1.0 (Kenney 3D Kits)",
+  "views": [
+    {
+      "id": "ne",
+      "label": "东北视角 (NE)",
+      "azimuthDeg": 45,
+      "imageUrl": "/worlds/city-v1/city-ne.webp",
+      "width": 2048,
+      "height": 1280,
+      "bytes": 184002,
+      "sha256": "7e31793157c1c9964d9ad7f855efc8fcc7ee5edcfd15fd0c87d26b6cfb146d98",
+      "hotspots": [
+        {
+          "id": "plaza",
+          "labelZh": "中央摩天 CBD",
+          "subtitleZh": "全站精选 · 热榜",
+          "accentColor": "#ff4288",
+          "xPct": 55.14,
+          "yPct": 29.22
+        },
+        {
+          "id": "airport",
+          "labelZh": "星港双子塔",
+          "subtitleZh": "动作 · 射击 · 策略",
+          "accentColor": "#38bdf8",
+          "xPct": 65.43,
+          "yPct": 35.75
+        },
+        {
+          "id": "forest",
+          "labelZh": "西北生态公园",
+          "subtitleZh": "冒险 · RPG · 模拟",
+          "accentColor": "#10b981",
+          "xPct": 50,
+          "yPct": 25.65
+        },
+        {
+          "id": "racing",
+          "labelZh": "滨海竞速大道",
+          "subtitleZh": "竞速 · 漂移 · 体育",
+          "accentColor": "#c42fed",
+          "xPct": 50,
+          "yPct": 42.28
+        },
+        {
+          "id": "beach",
+          "labelZh": "白沙海滨栈道",
+          "subtitleZh": "休闲 · 解谜 · 治愈",
+          "accentColor": "#f59e0b",
+          "xPct": 40.36,
+          "yPct": 63.66
+        }
+      ]
+    },
+    {
+      "id": "se",
+      "label": "东南视角 (SE)",
+      "azimuthDeg": 135,
+      "imageUrl": "/worlds/city-v1/city-se.webp",
+      "width": 2048,
+      "height": 1280,
+      "bytes": 175852,
+      "sha256": "a7f6403f5c2e06ecd02dc09d83e71c064fe8001a04cb25876a1d5a137522204f",
+      "hotspots": [
+        {
+          "id": "plaza",
+          "labelZh": "中央摩天 CBD",
+          "subtitleZh": "全站精选 · 热榜",
+          "accentColor": "#ff4288",
+          "xPct": 61.57,
+          "yPct": 44.66
+        },
+        {
+          "id": "airport",
+          "labelZh": "星港双子塔",
+          "subtitleZh": "动作 · 射击 · 策略",
+          "accentColor": "#38bdf8",
+          "xPct": 51.29,
+          "yPct": 51.19
+        },
+        {
+          "id": "forest",
+          "labelZh": "西北生态公园",
+          "subtitleZh": "冒险 · RPG · 模拟",
+          "accentColor": "#10b981",
+          "xPct": 71.86,
+          "yPct": 45.84
+        },
+        {
+          "id": "racing",
+          "labelZh": "滨海竞速大道",
+          "subtitleZh": "竞速 · 漂移 · 体育",
+          "accentColor": "#c42fed",
+          "xPct": 56.43,
+          "yPct": 48.22
+        },
+        {
+          "id": "beach",
+          "labelZh": "白沙海滨栈道",
+          "subtitleZh": "休闲 · 解谜 · 治愈",
+          "accentColor": "#f59e0b",
+          "xPct": 34.57,
+          "yPct": 40.5
+        }
+      ]
+    },
+    {
+      "id": "sw",
+      "label": "西南视角 (SW)",
+      "azimuthDeg": 225,
+      "imageUrl": "/worlds/city-v1/city-sw.webp",
+      "width": 2048,
+      "height": 1280,
+      "bytes": 168276,
+      "sha256": "75fcd00bbe5434fe6a2381b006250a427a52e2e74fa967479b9691e47f80e9e2",
+      "hotspots": [
+        {
+          "id": "plaza",
+          "labelZh": "中央摩天 CBD",
+          "subtitleZh": "全站精选 · 热榜",
+          "accentColor": "#ff4288",
+          "xPct": 44.86,
+          "yPct": 50.59
+        },
+        {
+          "id": "airport",
+          "labelZh": "星港双子塔",
+          "subtitleZh": "动作 · 射击 · 策略",
+          "accentColor": "#38bdf8",
+          "xPct": 34.57,
+          "yPct": 38.12
+        },
+        {
+          "id": "forest",
+          "labelZh": "西北生态公园",
+          "subtitleZh": "冒险 · RPG · 模拟",
+          "accentColor": "#10b981",
+          "xPct": 50,
+          "yPct": 66.03
+        },
+        {
+          "id": "racing",
+          "labelZh": "滨海竞速大道",
+          "subtitleZh": "竞速 · 漂移 · 体育",
+          "accentColor": "#c42fed",
+          "xPct": 50,
+          "yPct": 54.16
+        },
+        {
+          "id": "beach",
+          "labelZh": "白沙海滨栈道",
+          "subtitleZh": "休闲 · 解谜 · 治愈",
+          "accentColor": "#f59e0b",
+          "xPct": 59.64,
+          "yPct": 35.15
+        }
+      ]
+    },
+    {
+      "id": "nw",
+      "label": "西北视角 (NW)",
+      "azimuthDeg": 315,
+      "imageUrl": "/worlds/city-v1/city-nw.webp",
+      "width": 2048,
+      "height": 1280,
+      "bytes": 185956,
+      "sha256": "a0534a06f959c61c8fe578cfcc485b480c5813f11a0231b7f9905d934fdf861d",
+      "hotspots": [
+        {
+          "id": "plaza",
+          "labelZh": "中央摩天 CBD",
+          "subtitleZh": "全站精选 · 热榜",
+          "accentColor": "#ff4288",
+          "xPct": 38.43,
+          "yPct": 35.15
+        },
+        {
+          "id": "airport",
+          "labelZh": "星港双子塔",
+          "subtitleZh": "动作 · 射击 · 策略",
+          "accentColor": "#38bdf8",
+          "xPct": 48.71,
+          "yPct": 22.68
+        },
+        {
+          "id": "forest",
+          "labelZh": "西北生态公园",
+          "subtitleZh": "冒险 · RPG · 模拟",
+          "accentColor": "#10b981",
+          "xPct": 28.14,
+          "yPct": 45.84
+        },
+        {
+          "id": "racing",
+          "labelZh": "滨海竞速大道",
+          "subtitleZh": "竞速 · 漂移 · 体育",
+          "accentColor": "#c42fed",
+          "xPct": 43.57,
+          "yPct": 48.22
+        },
+        {
+          "id": "beach",
+          "labelZh": "白沙海滨栈道",
+          "subtitleZh": "休闲 · 解谜 · 治愈",
+          "accentColor": "#f59e0b",
+          "xPct": 65.43,
+          "yPct": 58.31
+        }
+      ]
+    }
+  ]
+}

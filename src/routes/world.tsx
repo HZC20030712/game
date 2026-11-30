@@ -2,15 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   IconArrowLeft,
+  IconBuildingSkyscraper,
   IconExternalLink,
   IconPlayerSkipForward,
   IconRefresh,
+  IconSun,
+  IconSunset2,
   IconUsers,
-  IconWorld,
 } from '@tabler/icons-react';
 import { getCatalogGames, type CatalogGame } from '@/api/games';
 import {
   WORLD_ZONES,
+  type LightingPreset,
+  type QualityTier,
   type ZoneId,
   type ZoneScreenProjection,
 } from '@/core/world-engine/types';
@@ -37,7 +41,6 @@ function mapGamesToZones(games: CatalogGame[]): Record<ZoneId, CatalogGame[]> {
     airport: [],
   };
 
-  // Prioritize instant-play embeddable games inside the 3D lobby
   const sorted = [...games].sort(
     (a, b) => Number(b.embeddable) - Number(a.embeddable)
   );
@@ -78,12 +81,20 @@ function WorldLobbyPage() {
   const engineRef = useRef<WorldEngine | null>(null);
 
   const [channelIdx, setChannelIdx] = useState(0);
+  const [quality, setQuality] = useState<QualityTier>('ultra');
+  const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const [projections, setProjections] = useState<ZoneScreenProjection[]>([]);
-  const [telemetry, setTelemetry] = useState({ fps: 60, drawCalls: 0 });
+  const [telemetry, setTelemetry] = useState({
+    fps: 60,
+    p95Ms: 0,
+    drawCalls: 0,
+    triangles: 0,
+  });
   const [hoveredZone, setHoveredZone] = useState<ZoneId | null>(null);
   const [nearZone, setNearZone] = useState<ZoneId | null>(null);
+  const [loadedMs, setLoadedMs] = useState<number | null>(null);
 
-  // Active Unified Lobby Game Stage state
+  // Active Unified Lobby Game Stage
   const [activeZoneId, setActiveZoneId] = useState<ZoneId | null>(null);
   const [activeGameIndex, setActiveGameIndex] = useState(0);
   const [isDiving, setIsDiving] = useState(false);
@@ -113,10 +124,20 @@ function WorldLobbyPage() {
     const engine = new WorldEngine();
     engineRef.current = engine;
 
-    const unsubProj = engine.on('projections', ({ zones, fps, drawCalls }) => {
-      setProjections(zones);
-      setTelemetry({ fps, drawCalls });
+    const unsubReady = engine.on('ready', ({ loadTimeMs, quality: q }) => {
+      setLoadedMs(loadTimeMs);
+      setQuality(q);
     });
+    const unsubQuality = engine.on('qualityChanged', ({ quality: q }) => {
+      setQuality(q);
+    });
+    const unsubProj = engine.on(
+      'projections',
+      ({ zones, fps, p95Ms, drawCalls, triangles }) => {
+        setProjections(zones);
+        setTelemetry({ fps, p95Ms, drawCalls, triangles });
+      }
+    );
     const unsubHover = engine.on('hoverZone', ({ zoneId }) => {
       setHoveredZone(zoneId);
     });
@@ -129,10 +150,13 @@ function WorldLobbyPage() {
 
     void engine.mount(canvas, {
       quality: 'auto',
+      lighting: 'daylight',
       crowdCount: CHANNELS[0].crowd,
     });
 
     return () => {
+      unsubReady();
+      unsubQuality();
       unsubProj();
       unsubHover();
       unsubNear();
@@ -142,7 +166,6 @@ function WorldLobbyPage() {
     };
   }, []);
 
-  // Press Enter when standing in a zone portal to launch
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && nearZone && !activeZoneId) {
@@ -167,8 +190,8 @@ function WorldLobbyPage() {
   const currentChannel = CHANNELS[channelIdx];
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-[#0c0716] text-white select-none">
-      {/* ── Native Three.js 3D Canvas (zero React Reconciler coupling) ── */}
+    <div className="relative h-screen w-full overflow-hidden bg-[#27586b] text-white select-none">
+      {/* ── True 3D Free-Camera Three.js Canvas (Real CC0 GLB Metropolis) ── */}
       <canvas ref={canvasRef} className="block h-full w-full" />
 
       {/* ── 3D-Projected Floating Landmark Labels ── */}
@@ -190,19 +213,19 @@ function WorldLobbyPage() {
               className={cn(
                 'absolute top-0 left-0 z-10 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-left backdrop-blur-md transition-all',
                 isActive
-                  ? 'scale-105 border-white/50 bg-[#1a0e29]/95 shadow-[0_0_24px_rgba(255,66,136,0.45)]'
-                  : 'border-white/15 bg-[#0b0510]/75 hover:border-white/35'
+                  ? 'scale-105 border-white/60 bg-[#160b24]/95 shadow-[0_0_24px_rgba(255,66,136,0.45)]'
+                  : 'border-white/20 bg-[#0b0510]/80 hover:border-white/45'
               )}
             >
               <span
-                className="size-2.5 shrink-0 rounded-full"
+                className="size-2.5 shrink-0 rounded-full ring-2 ring-white/35"
                 style={{ backgroundColor: zone.accentColor }}
               />
               <div>
-                <div className="text-xs font-extrabold leading-none text-white">
+                <div className="whitespace-nowrap text-xs font-extrabold leading-none text-white">
                   {zone.labelZh}
                 </div>
-                <div className="mt-0.5 text-[10px] font-medium leading-none text-white/65">
+                <div className="mt-0.5 whitespace-nowrap text-[10px] font-medium leading-none text-white/70">
                   {zone.subtitleZh} · {count} 款
                 </div>
               </div>
@@ -210,16 +233,19 @@ function WorldLobbyPage() {
           );
         })}
 
-      {/* ── Top-Left HUD: Lobby Title & Controls Hint ── */}
+      {/* ── Top-Left HUD: True 3D Free-Camera Controls ── */}
       <div className="pointer-events-none absolute top-4 left-4 z-20 flex flex-col gap-2">
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/12 bg-[#0b0510]/80 px-4 py-2.5 backdrop-blur-md">
-          <IconWorld className="size-5 text-[#ff4288]" />
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#0b0510]/82 px-4 py-2.5 backdrop-blur-md">
+          <IconBuildingSkyscraper className="size-5 text-[#ff4288]" />
           <div>
-            <div className="text-sm font-extrabold tracking-tight">
-              元宇宙游戏大厅 · M1 Demo
+            <div className="flex items-center gap-2 text-sm font-extrabold tracking-tight">
+              <span>真 3D 自由视角滨海都会</span>
+              <span className="rounded-full bg-[#10b981]/20 px-2 py-0.5 text-[10px] font-bold text-[#34d399]">
+                {loadedMs ? `GLB ${loadedMs}ms` : '加载中...'}
+              </span>
             </div>
-            <div className="text-[11px] text-white/60">
-              拖拽旋转 · 滚轮缩放 · WASD 漫游 · 点击地标 0.4s 俯冲开玩
+            <div className="text-[11px] text-white/65">
+              左键 360° 自由旋转 · 右键平移 · 滚轮缩放 · WASD 漫游 · 点击地标俯冲开玩
             </div>
           </div>
         </div>
@@ -227,7 +253,7 @@ function WorldLobbyPage() {
 
       {/* ── Top-Right HUD: Channel Sharding Switcher + Live 3D Telemetry ── */}
       <div className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-2 rounded-2xl border border-white/12 bg-[#0b0510]/85 px-3 py-2 backdrop-blur-md">
+        <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#0b0510]/85 px-3 py-2 backdrop-blur-md">
           <IconUsers className="size-4 text-[#38bdf8]" />
           <div className="flex items-center gap-1">
             {CHANNELS.map((ch, idx) => (
@@ -256,23 +282,83 @@ function WorldLobbyPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-3 rounded-full border border-white/10 bg-[#0b0510]/75 px-3.5 py-1 text-[11px] font-semibold text-white/70 backdrop-blur-md">
+        {/* Quality Tier (Ultra / Balanced / Lite) + Daylight / Golden Hour */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-2xl border border-white/15 bg-[#0b0510]/85 px-2.5 py-1.5 backdrop-blur-md">
+          {(
+            [
+              ['ultra', '高配 Ultra'],
+              ['balanced', '均衡 Mobile'],
+              ['lite', '流畅 Lite'],
+            ] as const
+          ).map(([tier, label]) => (
+            <button
+              key={tier}
+              type="button"
+              onClick={() => {
+                setQuality(tier);
+                engineRef.current?.setQuality(tier, 'manual');
+              }}
+              className={cn(
+                'cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition-colors',
+                quality === tier
+                  ? 'bg-[#38bdf8] text-[#0b0510]'
+                  : 'bg-white/[0.06] text-white/70 hover:bg-white/15 hover:text-white'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+
+          <span className="mx-0.5 text-white/20">|</span>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next: LightingPreset =
+                lighting === 'daylight' ? 'golden' : 'daylight';
+              setLighting(next);
+              engineRef.current?.setLighting(next);
+            }}
+            className="flex cursor-pointer items-center gap-1 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-white/15"
+            title="切换光照氛围"
+          >
+            {lighting === 'daylight' ? (
+              <>
+                <IconSun className="size-3.5" />
+                <span>日光</span>
+              </>
+            ) : (
+              <>
+                <IconSunset2 className="size-3.5" />
+                <span>黄昏</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 rounded-full border border-white/12 bg-[#0b0510]/78 px-3.5 py-1 text-[11px] font-semibold text-white/75 backdrop-blur-md">
           <span>
-            本线在线:{' '}
-            <b className="text-white">{currentChannel.crowd + 1}/80</b>
+            在线: <b className="text-white">{currentChannel.crowd + 1}/80</b>
           </span>
           <span className="text-white/25">|</span>
           <span>
-            FPS: <b className="text-[#10b981]">{telemetry.fps}</b>
+            FPS: <b className="text-[#34d399]">{telemetry.fps}</b> · P95 {telemetry.p95Ms.toFixed(1)} ms
           </span>
           <span className="text-white/25">|</span>
           <span>
             Draw Calls: <b className="text-[#38bdf8]">{telemetry.drawCalls}</b>
           </span>
+          <span className="hidden text-white/25 sm:inline">|</span>
+          <span className="hidden sm:inline">
+            面数:{' '}
+            <b className="text-white/90">
+              {Math.round(telemetry.triangles / 1000)}K
+            </b>
+          </span>
         </div>
       </div>
 
-      {/* ── Proximity Portal Prompt (when walking into a zone via WASD) ── */}
+      {/* ── Proximity Portal Prompt (when walking into a landmark via WASD) ── */}
       {nearZone && !activeZoneId && (
         <div className="absolute bottom-20 left-1/2 z-20 -translate-x-1/2">
           <button
@@ -288,9 +374,9 @@ function WorldLobbyPage() {
         </div>
       )}
 
-      {/* ── Bottom Quick-Jump Zone Dock ── */}
+      {/* ── Bottom Quick-Jump District Dock ── */}
       {!activeZoneId && (
-        <div className="absolute bottom-4 left-1/2 z-20 flex max-w-[95vw] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/12 bg-[#0b0510]/85 p-1.5 backdrop-blur-md scrollbar-hide">
+        <div className="absolute bottom-4 left-1/2 z-20 flex max-w-[95vw] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/15 bg-[#0b0510]/85 p-1.5 backdrop-blur-md scrollbar-hide">
           {WORLD_ZONES.map((zone) => (
             <button
               key={zone.id}
@@ -314,16 +400,15 @@ function WorldLobbyPage() {
       {/* ── Unified Lobby Game Stage (3D GPU Paused, Seamless D1 Game Play) ── */}
       {activeZone && activeGame && (
         <div className="fixed inset-0 z-50 flex flex-col bg-[#0b0510] text-white">
-          {/* Unified Top Control Bar */}
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#120919] px-4">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={exitStage}
                 className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-xs font-bold text-white hover:bg-white/20"
               >
                 <IconArrowLeft className="size-4" />
-                <span>返回元宇宙大厅</span>
+                <span>返回城市大厅</span>
               </button>
 
               <span
@@ -365,7 +450,6 @@ function WorldLobbyPage() {
             </div>
           </div>
 
-          {/* Stage Body: iframe for tier1_embeddable, or launch card for external */}
           <div className="relative flex-1 bg-black">
             {activeGame.embeddable ? (
               <iframe
