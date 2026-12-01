@@ -239,20 +239,19 @@ export const CLERK_PALETTE: HumanoidPalette = {
 };
 
 /**
- * Iconic 80s Miami Protagonist: crisp Tommy-meets-Vice midnight blazer with
- * electric cyan tee, tailored dark trousers, white sneakers, slicked hair & aviators.
+ * Unbleached linen, a petrol-blue knit and oxblood leather under coastal sunlight.
  */
 export const PLAYER_PALETTE: HumanoidPalette = {
   skin: '#e8be9e',
   hair: '#1a1614',
-  jacket: '#1b263b',
-  shirt: '#22d3ee',
-  pants: '#1c222d',
-  shoes: '#f8fafc',
-  sole: '#cbd5e1',
-  belt: '#0f172a',
+  jacket: '#b7a789',
+  shirt: '#285459',
+  pants: '#393b3b',
+  shoes: '#4b3029',
+  sole: '#302c28',
+  belt: '#48332b',
   sunglasses: '#070b14',
-  accent: '#f472b6', // subtle neon pink pocket square
+  accent: '#ac7d66',
   outfitStyle: 'vice-blazer',
   hairStyle: 'slicked',
 };
@@ -509,6 +508,22 @@ export function createSculptedHumanoidParts(
     new THREE.Vector2(0.048, 0.312), // collar base
   ];
   const torsoGeo = new THREE.LatheGeometry(torsoProfile, 14);
+  if (style === 'vice-blazer') {
+    // Leave ease across the shoulder blades and let the split jacket tail hang
+    // over the waistband. The back silhouette stays legible from the chase camera.
+    const positions = torsoGeo.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const y = positions.getY(i);
+      const z = positions.getZ(i);
+      const back = Math.max(0, -z / 0.136);
+      const skirt = Math.max(0, 1 - y / 0.145);
+      const vent = Math.exp(-Math.abs(x) * 80);
+      positions.setXYZ(i, x * (1 + 0.10 * skirt), y - skirt * (0.042 - 0.019 * back * vent),
+        z - back * (0.011 + 0.008 * skirt) * (1 - vent));
+    }
+    torsoGeo.computeVertexNormals();
+  }
   torsoPieces.push(
     bakeShadedColor(makeTransformed(torsoGeo, 0, 0.506, 0, 1.08, 1, 0.65), jacketHex, 0.84, 1.07)
   );
@@ -1111,6 +1126,7 @@ export class ArticulatedHumanoid {
   readonly contactShadow: THREE.Mesh;
 
   private readonly material: THREE.MeshStandardMaterial;
+  private readonly body = new THREE.Group();
   private walkPhase = 0;
 
   constructor(palette: HumanoidPalette, name = 'humanoid') {
@@ -1147,8 +1163,8 @@ export class ArticulatedHumanoid {
 
     this.contactShadow = createContactShadowMesh();
 
-    this.root.add(
-      this.contactShadow,
+    this.root.add(this.contactShadow, this.body);
+    this.body.add(
       this.torsoMesh,
       this.leftArm,
       this.rightArm,
@@ -1165,6 +1181,9 @@ export class ArticulatedHumanoid {
     actionProgress = 0
   ) {
     const relax = Math.min(1, dt * 12);
+    this.body.position.y = 0;
+    this.leftLeg.scale.y = 1;
+    this.rightLeg.scale.y = 1;
 
     // ── Combat & Reaction Overrides ──
     if (mode === 'punch1' || mode === 'punch2' || mode === 'punch3') {
@@ -1235,9 +1254,15 @@ export class ArticulatedHumanoid {
 
       this.leftLeg.rotation.x = swing * legAmp;
       this.rightLeg.rotation.x = -swing * legAmp;
+      // Shorten the recovering leg at mid-swing. A complete cycle transfers
+      // support twice and preserves full leg length at both foot strikes.
+      const recovery = Math.cos(this.walkPhase);
+      const compression = isFast ? 0.17 : 0.09;
+      this.leftLeg.scale.y -= Math.max(0, -recovery) * compression;
+      this.rightLeg.scale.y -= Math.max(0, recovery) * compression;
 
       // Subtle weighty bounce, athletic sprint forward lean, and natural torso counter-twist
-      this.torsoMesh.position.y = Math.abs(swing) * (isFast ? 0.036 : 0.022);
+      this.torsoMesh.position.y = 0;
       const targetLean = isFast ? 0.17 : 0.045;
       this.torsoMesh.rotation.x += (targetLean - this.torsoMesh.rotation.x) * relax;
       this.torsoMesh.rotation.y += (-swing * (isFast ? 0.14 : 0.08) - this.torsoMesh.rotation.y) * relax;
@@ -1276,6 +1301,14 @@ export class ArticulatedHumanoid {
       this.leftArm.rotation.x += (targetL - this.leftArm.rotation.x) * relax;
       this.rightArm.rotation.x += (targetR - this.rightArm.rotation.x) * relax;
     }
+    this.body.position.y = -Math.min(this.soleHeight(this.leftLeg), this.soleHeight(this.rightLeg));
+  }
+
+  private soleHeight(leg: THREE.Mesh) {
+    // Lowest heel/toe of the box sole after rotation about the hip.
+    const angle = leg.rotation.x;
+    const z = angle >= 0 ? 0.096 : -0.036;
+    return leg.position.y - 0.4565 * leg.scale.y * Math.cos(angle) - z * Math.sin(angle);
   }
 
   dispose() {

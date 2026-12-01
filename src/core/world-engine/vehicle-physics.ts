@@ -150,9 +150,9 @@ interface ArchetypeSpec {
 
 const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
   sports: {
-    label: 'Cheetah Coupe',
-    glbFile: 'car-kit__sedan-sports.glb',
-    scale: 0.58,
+    label: 'BMW M-Series',
+    glbFile: 'custom/bmw.glb',
+    scale: 2.18,
     mass: 1220,
     topSpeed: 19.5,
     engineAccel: 14.5,
@@ -163,14 +163,14 @@ const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
     maxSteerAngle: 0.56,
     turnRate: 2.85,
     halfWidth: 0.48,
-    halfLength: 1.04,
-    bodyHeight: 0.72,
+    halfLength: 1.09,
+    bodyHeight: 0.84,
     defaultColors: ['#ff4fa3', '#22e5d6', '#ff3b5c', '#ffd166'],
   },
   convertible: {
-    label: 'Ocean Spider',
-    glbFile: null,
-    scale: 1.0,
+    label: 'BMW Coupe',
+    glbFile: 'custom/bmw.glb',
+    scale: 2.18,
     mass: 1180,
     topSpeed: 18.8,
     engineAccel: 13.8,
@@ -180,15 +180,15 @@ const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
     driftGrip: 2.2,
     maxSteerAngle: 0.58,
     turnRate: 2.95,
-    halfWidth: 0.46,
-    halfLength: 1.02,
-    bodyHeight: 0.68,
+    halfWidth: 0.48,
+    halfLength: 1.09,
+    bodyHeight: 0.84,
     defaultColors: ['#ff7a59', '#ff4fa3', '#22e5d6', '#f4f1ea'],
   },
   police: {
-    label: 'VCPD Interceptor',
-    glbFile: 'car-kit__sedan.glb',
-    scale: 0.58,
+    label: 'VCPD Police',
+    glbFile: 'custom/police.glb',
+    scale: 2.24,
     mass: 1480,
     topSpeed: 20.2,
     engineAccel: 14.8,
@@ -199,13 +199,13 @@ const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
     maxSteerAngle: 0.56,
     turnRate: 2.9,
     halfWidth: 0.48,
-    halfLength: 1.04,
-    bodyHeight: 0.78,
+    halfLength: 1.12,
+    bodyHeight: 0.92,
     defaultColors: ['#1b2330'],
   },
   taxi: {
     label: 'Kaufman Cab',
-    glbFile: 'car-kit__taxi.glb',
+    glbFile: 'city-v1/car-kit__taxi.glb',
     scale: 0.56,
     mass: 1420,
     topSpeed: 15.8,
@@ -222,9 +222,9 @@ const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
     defaultColors: ['#f5c518'],
   },
   sedan: {
-    label: 'Vice Cruiser',
-    glbFile: 'car-kit__sedan.glb',
-    scale: 0.56,
+    label: 'BMW Cruiser',
+    glbFile: 'custom/bmw.glb',
+    scale: 2.15,
     mass: 1380,
     topSpeed: 16.0,
     engineAccel: 11.6,
@@ -235,44 +235,44 @@ const ARCHETYPE_SPECS: Record<VehicleArchetype, ArchetypeSpec> = {
     maxSteerAngle: 0.54,
     turnRate: 2.65,
     halfWidth: 0.47,
-    halfLength: 1.01,
-    bodyHeight: 0.76,
+    halfLength: 1.08,
+    bodyHeight: 0.82,
     defaultColors: ['#5eead4', '#38bdf8', '#f4f1ea', '#7c5cff'],
   },
   suv: {
-    label: 'Biscayne SUV',
-    glbFile: 'car-kit__suv-luxury.glb',
-    scale: 0.57,
+    label: 'Miami 4WD',
+    glbFile: 'custom/suv4wd.glb',
+    scale: 2.28,
     mass: 1880,
-    topSpeed: 14.6,
-    engineAccel: 10.2,
+    topSpeed: 15.2,
+    engineAccel: 10.8,
     brakeDecel: 17.5,
     reverseTopSpeed: 5.0,
     baseGrip: 7.8,
     driftGrip: 2.9,
     maxSteerAngle: 0.5,
     turnRate: 2.35,
-    halfWidth: 0.52,
-    halfLength: 1.08,
-    bodyHeight: 0.92,
+    halfWidth: 0.56,
+    halfLength: 1.14,
+    bodyHeight: 0.98,
     defaultColors: ['#f4f1ea', '#22e5d6', '#ff7a59', '#38bdf8'],
   },
   delivery: {
-    label: 'Tropics Van',
-    glbFile: 'car-kit__delivery.glb',
-    scale: 0.56,
+    label: '4WD Utility',
+    glbFile: 'custom/suv4wd.glb',
+    scale: 2.28,
     mass: 2050,
-    topSpeed: 13.4,
-    engineAccel: 9.2,
+    topSpeed: 14.2,
+    engineAccel: 9.8,
     brakeDecel: 16.5,
     reverseTopSpeed: 4.8,
     baseGrip: 7.4,
     driftGrip: 3.1,
     maxSteerAngle: 0.48,
     turnRate: 2.15,
-    halfWidth: 0.52,
-    halfLength: 1.12,
-    bodyHeight: 1.02,
+    halfWidth: 0.56,
+    halfLength: 1.14,
+    bodyHeight: 0.98,
     defaultColors: ['#f4f1ea', '#ffd166', '#ff7a59'],
   },
 };
@@ -550,6 +550,50 @@ function buildProceduralCarMesh(
 }
 
 /**
+ * Build a custom Tripo PBR GLB car: preserves its authentic PBR textures,
+ * auto-rotates so the long axis aligns with +Z (forward), normalizes length
+ * to `targetLength`, centers X/Z, and plants wheels flush on y = 0.
+ */
+function buildCustomPbrGlbCar(
+  template: THREE.Group,
+  targetLength: number
+): THREE.Group {
+  const wrapper = new THREE.Group();
+  const clone = template.clone(true);
+  clone.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+  clone.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(clone);
+  const rawSize = rawBox.getSize(new THREE.Vector3());
+
+  // Align longest horizontal dimension with Z axis (vehicle forward/back)
+  if (rawSize.x > rawSize.z * 1.15) {
+    clone.rotation.y = Math.PI / 2;
+    clone.updateMatrixWorld(true);
+  }
+
+  const alignedBox = new THREE.Box3().setFromObject(clone);
+  const alignedSize = alignedBox.getSize(new THREE.Vector3());
+  const scaleFactor =
+    alignedSize.z > 1e-4 ? targetLength / alignedSize.z : 1;
+  clone.scale.multiplyScalar(scaleFactor);
+  clone.updateMatrixWorld(true);
+
+  const scaledBox = new THREE.Box3().setFromObject(clone);
+  const center = scaledBox.getCenter(new THREE.Vector3());
+  clone.position.x -= center.x;
+  clone.position.z -= center.z;
+  clone.position.y -= scaledBox.min.y;
+
+  wrapper.add(clone);
+  return wrapper;
+}
+
+/**
  * Tint a cloned GLB car model's painted body meshes (skipping dark tires, glass, chrome)
  * and merge its meshes into 1-2 draw calls with batchRigid.
  */
@@ -728,17 +772,16 @@ export class VehicleManager {
     this.initialized = true;
 
     const filesToLoad = [
-      'car-kit__sedan-sports.glb',
-      'car-kit__sedan.glb',
-      'car-kit__taxi.glb',
-      'car-kit__suv-luxury.glb',
-      'car-kit__delivery.glb',
+      'custom/bmw.glb',
+      'custom/police.glb',
+      'custom/suv4wd.glb',
+      'city-v1/car-kit__taxi.glb',
     ];
 
     await Promise.all(
       filesToLoad.map(async (file) => {
         try {
-          const gltf = await this.gltfLoader.loadAsync(`/models/city-v1/${file}`);
+          const gltf = await this.gltfLoader.loadAsync(`/models/${file}`);
           if (!this.disposed) {
             this.glbCache.set(file, gltf.scene);
           }
@@ -1026,6 +1069,9 @@ export class VehicleManager {
     if (spec.glbFile) {
       const template = this.glbCache.get(spec.glbFile);
       if (template) {
+        if (spec.glbFile.startsWith('custom/')) {
+          return buildCustomPbrGlbCar(template, spec.scale);
+        }
         return buildTintedGlbCar(template, spec.scale, colorHex, archetype === 'police');
       }
     }

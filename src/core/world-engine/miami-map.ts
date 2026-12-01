@@ -161,7 +161,7 @@ function tintGeometry(g: THREE.BufferGeometry, color: THREE.Color): THREE.Buffer
  * (including the legacy central/west core) with crisp dark charcoal asphalt, white dashed lane
  * dividers, double-yellow centerlines, stone curbs, and zebra crosswalks — zero visual seams.
  */
-function createUnifiedRoadTexture(): THREE.CanvasTexture {
+function createRoadTextures(): readonly [THREE.CanvasTexture, THREE.CanvasTexture] {
   const c = makeCanvas(2048, 2048);
   const scaleX = c.canvas.width / GROUND_W;
   const scaleZ = c.canvas.height / GROUND_D;
@@ -231,14 +231,41 @@ function createUnifiedRoadTexture(): THREE.CanvasTexture {
   // 3. Rich dark charcoal asphalt (matches the target Miami visual standard everywhere!)
   for (const s of segments) strokeSegment(s, 0, '#2e3238');
 
-  // Subtle asphalt wear strips along tire tracks
+  // A linear roughness atlas lets sunlight rake across polished wheel paths.
+  const rough = makeCanvas(512);
+  rough.scale(512 / GROUND_W, 512 / GROUND_D);
+  rough.translate(-GROUND_MIN_X, -GROUND_MIN_Z);
+  rough.fillStyle = '#ededed';
+  rough.fillRect(GROUND_MIN_X, GROUND_MIN_Z, GROUND_W, GROUND_D);
   for (const s of segments) {
-    c.strokeStyle = 'rgba(22, 24, 28, 0.28)';
-    c.lineWidth = s.width * 0.72;
-    c.beginPath();
-    c.moveTo(s.x0, s.z0);
-    c.lineTo(s.x1, s.z1);
-    c.stroke();
+    const vertical = s.x0 === s.x1;
+    const length = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+    const lanes = s.lanesPerSide * 2;
+    const laneWidth = s.width / lanes;
+    for (const ctx of [c, rough]) {
+      ctx.save();
+      ctx.translate(s.x0, s.z0);
+      if (vertical) ctx.rotate(Math.PI / 2);
+      if (ctx === rough) {
+        ctx.fillStyle = '#bcbcbc';
+        ctx.fillRect(0, -s.width / 2, length, s.width);
+      }
+      for (let lane = 0; lane < lanes; lane++) {
+        const center = -s.width / 2 + (lane + 0.5) * laneWidth;
+        for (const side of [-1, 1]) {
+          const y = center + side * laneWidth * 0.26;
+          const radius = laneWidth * 0.20;
+          const band = ctx.createLinearGradient(0, y - radius, 0, y + radius);
+          const color = ctx === rough ? '104,104,104' : '14,17,20';
+          band.addColorStop(0, 'rgba(' + color + ',0)');
+          band.addColorStop(0.5, 'rgba(' + color + (ctx === rough ? ',0.92)' : ',0.27)'));
+          band.addColorStop(1, 'rgba(' + color + ',0)');
+          ctx.fillStyle = band;
+          ctx.fillRect(0, y - radius, length, 2 * radius);
+        }
+      }
+      ctx.restore();
+    }
   }
 
   // 4. Crisp road markings: double-yellow centerlines, white dashed lane dividers, edge lines, zebra crosswalks
@@ -327,7 +354,9 @@ function createUnifiedRoadTexture(): THREE.CanvasTexture {
   }
 
   c.restore();
-  return makeTexture(c);
+  const roughness = makeTexture(rough);
+  roughness.colorSpace = THREE.NoColorSpace;
+  return [makeTexture(c), roughness];
 }
 
 /**
@@ -716,12 +745,13 @@ export function buildMiamiMap(scene: THREE.Scene, _textures?: unknown): MiamiMap
   );
 
   // Create shared procedural textures & materials
-  const roadTex = createUnifiedRoadTexture();
+  const [roadTex, roadRoughness] = createRoadTextures();
   const [decoColorTex, decoLitTex] = createArtDecoFacadeAtlas();
   const [towerColorTex, towerLitTex] = createDowntownTowerAtlas();
   const woodTex = createBoardwalkTexture();
   const allTextures: THREE.Texture[] = [
     roadTex,
+    roadRoughness,
     decoColorTex,
     decoLitTex,
     towerColorTex,
@@ -731,8 +761,9 @@ export function buildMiamiMap(scene: THREE.Scene, _textures?: unknown): MiamiMap
 
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
-    roughness: 0.9,
-    metalness: 0.04,
+    roughnessMap: roadRoughness,
+    roughness: 1,
+    metalness: 0,
   });
   const decoMat = new THREE.MeshStandardMaterial({
     map: decoColorTex,

@@ -211,6 +211,18 @@ export class WorldEngine implements WorldEngineAPI {
   // Player avatar & movement
   private playerHumanoid: ArticulatedHumanoid | null = null;
   private playerGroup: THREE.Group | null = null;
+  private customPlayerModel: THREE.Group | null = null;
+  private customCompanionDog: THREE.Group | null = null;
+  private customHeroNpcs: Array<{
+    group: THREE.Group;
+    baseX: number;
+    baseZ: number;
+    zMin: number;
+    zMax: number;
+    dir: 1 | -1;
+    speed: number;
+    phase: number;
+  }> = [];
   private playerPos = new THREE.Vector3(
     PLAYER_SPAWN.x,
     PLAYER_SPAWN.y,
@@ -444,10 +456,11 @@ export class WorldEngine implements WorldEngineAPI {
     this.clock.start();
     this.loop();
 
-    // Async load GLB vehicles + ocean boats without blocking initial frame
+    // Async load GLB vehicles + ocean boats + custom Tripo characters without blocking initial frame
     await Promise.all([
       this.vehicles.init(),
       this.loadOceanBoats(scene),
+      this.loadCustomTripoCharacters(scene),
     ]);
     if (this.disposed) return;
 
@@ -482,6 +495,11 @@ export class WorldEngine implements WorldEngineAPI {
     this.disposeCrowd();
     this.playerHumanoid?.dispose();
     this.playerHumanoid = null;
+    this.customPlayerModel = null;
+    this.customCompanionDog?.removeFromParent();
+    this.customCompanionDog = null;
+    for (const npc of this.customHeroNpcs) npc.group.removeFromParent();
+    this.customHeroNpcs = [];
     this.waterfront?.dispose();
     this.waterfront = null;
     this.streetTextures?.dispose();
@@ -1062,6 +1080,110 @@ export class WorldEngine implements WorldEngineAPI {
     this.playerGroup = humanoid.root;
   }
 
+  /**
+   * Load the user's custom Tripo PBR GLB characters (`civilian.glb` & `sword_dog.glb`):
+   * - Upgrades the player avatar + 3 Ocean Drive hero NPCs to `civilian.glb`
+   * - Spawns `sword_dog.glb` as a loyal companion trotting beside the player
+   */
+  private async loadCustomTripoCharacters(scene: THREE.Scene) {
+    const normalizeCharacter = (
+      raw: THREE.Group,
+      targetHeight: number,
+      alignThinAxisToZ = true
+    ): THREE.Group => {
+      const wrapper = new THREE.Group();
+      const clone = raw.clone(true);
+      clone.traverse((node) => {
+        if (node instanceof THREE.Mesh) {
+          node.castShadow = true;
+          node.receiveShadow = true;
+        }
+      });
+      clone.updateMatrixWorld(true);
+      const b0 = new THREE.Box3().setFromObject(clone);
+      const s0 = b0.getSize(new THREE.Vector3());
+      // If character shoulders/arms span Z (thin along X), rotate 90deg so face points +Z
+      if (alignThinAxisToZ && s0.z > s0.x * 1.4) {
+        clone.rotation.y = Math.PI / 2;
+        clone.updateMatrixWorld(true);
+      }
+      const b1 = new THREE.Box3().setFromObject(clone);
+      const s1 = b1.getSize(new THREE.Vector3());
+      const scale = s1.y > 1e-4 ? targetHeight / s1.y : 1;
+      clone.scale.multiplyScalar(scale);
+      clone.updateMatrixWorld(true);
+
+      const b2 = new THREE.Box3().setFromObject(clone);
+      const center = b2.getCenter(new THREE.Vector3());
+      clone.position.x -= center.x;
+      clone.position.z -= center.z;
+      clone.position.y -= b2.min.y;
+      wrapper.add(clone);
+      return wrapper;
+    };
+
+    try {
+      const civGltf = await this.gltfLoader.loadAsync('/models/custom/civilian.glb');
+      if (this.disposed) return;
+
+      // 1) Upgrade player visual to custom Tripo civilian.glb
+      if (this.playerGroup && this.playerHumanoid) {
+        this.playerHumanoid.torsoMesh.visible = false;
+        this.playerHumanoid.leftArm.visible = false;
+        this.playerHumanoid.rightArm.visible = false;
+        this.playerHumanoid.leftLeg.visible = false;
+        this.playerHumanoid.rightLeg.visible = false;
+
+        const playerModel = normalizeCharacter(civGltf.scene, 1.08, true);
+        this.playerGroup.add(playerModel);
+        this.customPlayerModel = playerModel;
+      }
+
+      // 2) Spawn 3 high-detail Tripo civilian NPCs strolling along Ocean Drive
+      const spots: Array<[number, number, number, number, 1 | -1]> = [
+        [-16.4, -18.5, -34, -8, 1],
+        [-11.2, -16.5, -34, -8, -1],
+        [-16.4, -10.5, -32, -4, 1],
+      ];
+      for (let i = 0; i < spots.length; i++) {
+        const [x, z, zMin, zMax, dir] = spots[i];
+        const npcGroup = normalizeCharacter(civGltf.scene, 1.04 + (i % 2) * 0.04, true);
+        npcGroup.position.set(x, 0.08, z);
+        npcGroup.rotation.y = dir > 0 ? 0 : Math.PI;
+        scene.add(npcGroup);
+        this.customHeroNpcs.push({
+          group: npcGroup,
+          baseX: x,
+          baseZ: z,
+          zMin,
+          zMax,
+          dir,
+          speed: 1.05 + i * 0.14,
+          phase: i * 1.9,
+        });
+      }
+    } catch {
+      // Fallback gracefully to procedural humanoid
+    }
+
+    try {
+      const dogGltf = await this.gltfLoader.loadAsync('/models/custom/sword_dog.glb');
+      if (this.disposed) return;
+
+      const dogGroup = normalizeCharacter(dogGltf.scene, 0.78, false);
+      dogGroup.position.set(
+        this.playerPos.x + 1.15,
+        0.08,
+        this.playerPos.z + 0.65
+      );
+      dogGroup.rotation.y = this.playerYaw;
+      scene.add(dogGroup);
+      this.customCompanionDog = dogGroup;
+    } catch {
+      // Optional companion
+    }
+  }
+
   private disposeCrowd() {
     const meshes = [
       this.crowdTorso,
@@ -1464,6 +1586,53 @@ export class WorldEngine implements WorldEngineAPI {
       poseMode,
       actionProgress
     );
+
+    // Subtle gait animation for custom Tripo PBR player model
+    if (this.customPlayerModel) {
+      if (isWalking) {
+        const freq = sprinting ? 13 : 9.5;
+        this.customPlayerModel.position.y = Math.abs(Math.sin(this.simTime * freq)) * 0.045;
+        this.customPlayerModel.rotation.z = Math.sin(this.simTime * freq) * 0.035;
+        this.customPlayerModel.rotation.x = sprinting ? 0.08 : 0.03;
+      } else {
+        this.customPlayerModel.position.y *= Math.max(0, 1 - dt * 10);
+        this.customPlayerModel.rotation.z *= Math.max(0, 1 - dt * 10);
+        this.customPlayerModel.rotation.x *= Math.max(0, 1 - dt * 10);
+      }
+    }
+
+    // Update loyal 刀盾狗 companion + Ocean Drive Tripo hero NPCs
+    if (this.customCompanionDog) {
+      const targetX = this.playerPos.x + Math.cos(this.playerYaw) * 1.15;
+      const targetZ = this.playerPos.z - Math.sin(this.playerYaw) * 1.15;
+      const dx = targetX - this.customCompanionDog.position.x;
+      const dz = targetZ - this.customCompanionDog.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.35) {
+        const moveSpeed = Math.min(5.2, 2.2 + dist * 0.9);
+        const step = Math.min(dist, moveSpeed * dt);
+        this.customCompanionDog.position.x += (dx / dist) * step;
+        this.customCompanionDog.position.z += (dz / dist) * step;
+        this.customCompanionDog.position.y =
+          0.08 + Math.abs(Math.sin(this.simTime * 12)) * 0.06;
+        this.customCompanionDog.rotation.y = Math.atan2(dx, dz);
+      } else {
+        this.customCompanionDog.position.y =
+          0.08 + Math.sin(this.simTime * 3) * 0.012;
+      }
+    }
+
+    for (const npc of this.customHeroNpcs) {
+      npc.group.position.z += npc.dir * npc.speed * dt;
+      if (npc.group.position.z > npc.zMax) {
+        npc.dir = -1;
+      } else if (npc.group.position.z < npc.zMin) {
+        npc.dir = 1;
+      }
+      npc.group.rotation.y = npc.dir > 0 ? 0 : Math.PI;
+      npc.group.position.y =
+        0.08 + Math.abs(Math.sin(this.simTime * 8.5 + npc.phase)) * 0.032;
+    }
 
     // Check D1 landmark zone proximity
     let nearest: ZoneId | null = null;
