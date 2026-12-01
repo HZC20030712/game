@@ -1,66 +1,117 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { QualityTier } from './types';
 import normalUrl from './water-normal.webp?url';
 
-const SEA_LEVEL = -0.32;
-const LAND_SIZE = 34;
-const LAND_CENTER = -2.5;
+export const SEA_LEVEL = -0.32;
+// 4x+ area expansion (~136x136 dry Miami island) keeping the SE harbour pier aligned at x~+11, z~+11.
+export const LAND_SIZE = 144;
+export const LAND_CENTER = -57.5;
+const OLD_LAND_SIZE = 34;
+
+const ISLAND_CX = -56.0;
+const ISLAND_CZ = -56.0;
+const ISLAND_HX = 63.0;
+const ISLAND_HZ = 62.5;
+const ISLAND_RADIUS = 4.5;
 
 // Signed distance in world units. Negative values are on the island.
-function shoreDistance(x: number, z: number) {
+export function shoreDistance(x: number, z: number): number {
   const qx =
-    Math.abs(x + 1.4 + 0.65 * Math.sin(0.44 * z) + 0.34 * Math.cos(0.72 * z)) -
-    8.8;
+    Math.abs(
+      x -
+        ISLAND_CX +
+        0.85 * Math.sin(0.16 * z) +
+        0.42 * Math.cos(0.31 * z)
+    ) - ISLAND_HX;
   const qz =
-    Math.abs(z + 1.6 + 0.73 * Math.cos(0.49 * x) - 0.37 * Math.sin(0.83 * x)) -
-    8.8;
+    Math.abs(
+      z -
+        ISLAND_CZ +
+        0.88 * Math.cos(0.17 * x) -
+        0.44 * Math.sin(0.29 * x)
+    ) - ISLAND_HZ;
   return (
     Math.hypot(Math.max(0, qx), Math.max(0, qz)) +
     Math.min(Math.max(qx, qz), 0) -
-    4.1
+    ISLAND_RADIUS
   );
 }
 
-export function isDryGround(x: number, z: number) {
+export function seabedHeight(x: number, z: number): number {
+  return THREE.MathUtils.clamp(SEA_LEVEL - shoreDistance(x, z) * 0.36, -46, 0);
+}
+
+export function isDryGround(x: number, z: number): boolean {
   return shoreDistance(x, z) < -0.8;
 }
 
-export function buildCoastalLand(ctx: CanvasRenderingContext2D) {
-  // Bake the dry beach and the darker tidal strip into the existing city map.
+export function buildCoastalLand(ctx: CanvasRenderingContext2D): THREE.PlaneGeometry {
+  // Bake the white-gold Miami Beach sand and darker tidal strip into the terrain texture.
+  // Retain the SE harbour's texel-to-world registration as land expands west and north.
+  const old = document.createElement('canvas');
+  old.width = ctx.canvas.width;
+  old.height = ctx.canvas.height;
+  old.getContext('2d')!.drawImage(ctx.canvas, 0, 0);
+
+  // Base warm sun-baked coastal limestone/sand substrate
+  ctx.fillStyle = '#ddd0b8';
+  ctx.fillRect(0, 0, old.width, old.height);
+
+  const inset = (LAND_SIZE - OLD_LAND_SIZE) / LAND_SIZE;
+  ctx.drawImage(
+    old,
+    old.width * inset,
+    old.height * inset,
+    old.width * (1 - inset),
+    old.height * (1 - inset)
+  );
+
   const mask = document.createElement('canvas');
-  mask.width = mask.height = 384;
+  mask.width = mask.height = 512;
   const paint = mask.getContext('2d')!;
   const pixels = paint.createImageData(mask.width, mask.height);
+
   for (let j = 0; j < mask.height; j++) {
     for (let i = 0; i < mask.width; i++) {
       const x = LAND_CENTER + ((i + 0.5) / mask.width - 0.5) * LAND_SIZE;
       const z = LAND_CENTER + ((j + 0.5) / mask.height - 0.5) * LAND_SIZE;
       const d = shoreDistance(x, z);
-      const beach = THREE.MathUtils.smoothstep(
-        Math.max(x - 6.6, z - 5.5),
-        0,
-        0.65
-      );
-      const wet = THREE.MathUtils.smoothstep(d, -0.85, 0.28);
-      const grain = 3 * Math.sin(i * 17.3 + j * 73.9);
+
+      // Wide sunlit Miami Beach sand strip along the east coast, south-west coast, and outer rim
+      const eastBeach = THREE.MathUtils.smoothstep(x, 4.8, 7.6);
+      const southBeach =
+        x < -10.0 ? THREE.MathUtils.smoothstep(z, 2.2, 5.2) : THREE.MathUtils.smoothstep(z, 5.5, 7.4);
+      const westBeach = THREE.MathUtils.smoothstep(-x, 113.0, 116.5);
+      const northBeach = THREE.MathUtils.smoothstep(-z, 113.0, 116.5);
+      const beachBand = Math.max(eastBeach, southBeach, westBeach, northBeach);
+
+      const wet = THREE.MathUtils.smoothstep(d, -1.1, 0.35);
+      const grain = 4 * Math.sin(i * 19.7 + j * 71.3);
       const index = (j * mask.width + i) * 4;
-      pixels.data[index] = 224 - 53 * wet + grain;
-      pixels.data[index + 1] = 205 - 49 * wet + grain;
-      pixels.data[index + 2] = 169 - 39 * wet + grain;
+
+      // Bright tropical white-gold Miami sand fading into wet tidal sand
+      pixels.data[index] = Math.min(255, Math.max(0, 242 - 58 * wet + grain));
+      pixels.data[index + 1] = Math.min(255, Math.max(0, 228 - 54 * wet + grain));
+      pixels.data[index + 2] = Math.min(255, Math.max(0, 194 - 45 * wet + grain));
       pixels.data[index + 3] =
-        255 * Math.max(beach, THREE.MathUtils.smoothstep(d, -1.8, -1.2));
+        255 * Math.max(beachBand, THREE.MathUtils.smoothstep(d, -3.5, -1.4));
     }
   }
   paint.putImageData(pixels, 0, 0);
   ctx.drawImage(mask, 0, 0, ctx.canvas.width, ctx.canvas.height);
 
-  const geometry = new THREE.PlaneGeometry(LAND_SIZE, LAND_SIZE, 84, 84);
+  const geometry = new THREE.PlaneGeometry(LAND_SIZE, LAND_SIZE, 144, 144);
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(LAND_CENTER, 0, LAND_CENTER);
   const pos = geometry.attributes.position;
+  const half = LAND_SIZE / 2;
   for (let i = 0; i < pos.count; i++) {
-    const d = shoreDistance(pos.getX(i), pos.getZ(i));
-    pos.setY(i, THREE.MathUtils.clamp(SEA_LEVEL - d * 0.38, -1.6, 0));
+    const extend = (v: number) =>
+      v + Math.sign(v) * 680 * Math.max(0, (Math.abs(v) - (half - 2.5)) / 2.5) ** 3;
+    const x = LAND_CENTER + extend(pos.getX(i) - LAND_CENTER);
+    const z = LAND_CENTER + extend(pos.getZ(i) - LAND_CENTER);
+    pos.setXYZ(i, x, seabedHeight(x, z), z);
   }
   geometry.computeVertexNormals();
   return geometry;
@@ -69,20 +120,20 @@ export function buildCoastalLand(ctx: CanvasRenderingContext2D) {
 // (wave vector x, z, angular speed, amplitude). Positive time advances inland.
 const SWELL = new THREE.Vector4(0.49, 1.04, 1.24, 0.14);
 const CROSS_SWELL = new THREE.Vector4(-1.21, 0.86, 1.53, 0.061);
-const SEGMENTS = { lite: 64, balanced: 104, ultra: 148 };
+const SEGMENTS: Record<QualityTier, number> = { lite: 64, balanced: 108, ultra: 152 };
 
-function waterGeometry(quality: QualityTier) {
+function waterGeometry(quality: QualityTier): THREE.PlaneGeometry {
   const segments = SEGMENTS[quality];
   const geometry = new THREE.PlaneGeometry(2, 2, segments, segments);
   geometry.rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
   const shore = new Float32Array(pos.count);
-  // Concentrate vertices in the navigable harbour, then stretch to the horizon.
+  // Concentrate vertices around the entire 136x136 island shoreline & harbour, then stretch to horizon.
   const expand = (v: number) =>
-    v * 25 + Math.sign(v) * 115 * Math.max(0, (Math.abs(v) - 0.72) / 0.28) ** 2;
+    v * 112 + Math.sign(v) * 680 * Math.max(0, (Math.abs(v) - 0.74) / 0.26) ** 2;
   for (let i = 0; i < pos.count; i++) {
-    const x = expand(pos.getX(i));
-    const z = expand(pos.getZ(i));
+    const x = expand(pos.getX(i)) + ISLAND_CX;
+    const z = expand(pos.getZ(i)) + ISLAND_CZ;
     pos.setXYZ(i, x, SEA_LEVEL, z);
     shore[i] = shoreDistance(x, z);
   }
@@ -109,8 +160,9 @@ const vertexShader = `
     #if WATER_DETAIL > 0
       motion += wave(position.xz, crossSwell);
     #endif
-    // Fade waves before the stretched outer grid can undersample them.
-    motion *= 1.0 - smoothstep(17.0, 32.0, max(abs(position.x), abs(position.z)));
+    // Fade waves cleanly beyond the expanded island's dense mesh band before outer horizon stretch.
+    vec2 local = abs(position.xz - vec2(${ISLAND_CX.toFixed(1)}, ${ISLAND_CZ.toFixed(1)}));
+    motion *= 1.0 - smoothstep(82.0, 128.0, max(local.x, local.y));
     world = position + vec3(0.0, motion.x, 0.0);
     slope = motion.yz;
     coast = shore;
@@ -126,14 +178,43 @@ const fragmentShader = `
   varying vec3 world;
   varying vec2 slope;
   varying float coast;
+  uniform sampler2D uReflectTex, uRefractTex;
+  uniform mat4 reflectMatrix, refractMatrix;
+  const float IOR = 1.333;
+  float fresnelDielectric(float c, float eta) {
+    c = clamp(c,0.0,1.0);
+    float st2 = (1.0-c*c)/(eta*eta);
+    if(st2 >= 1.0) return 1.0;
+    float ct = sqrt(1.0-st2);
+    vec2 r = vec2(c-eta*ct,eta*c-ct) / max(vec2(c+eta*ct,eta*c+ct),vec2(0.00001));
+    return dot(r,r)*0.5;
+  }
+  float ggx(float nh,float nv,float nl,float vh,float roughness) {
+    float a2 = pow(roughness,4.0);
+    float d = max((1.0-nh*nh)+nh*nh*a2, 0.0000001);
+    float vis = 0.5/max(nl*sqrt(nv*nv*(1.0-a2)+a2)+nv*sqrt(nl*nl*(1.0-a2)+a2),0.00001);
+    return a2/(3.14159*d*d)*vis*fresnelDielectric(vh,IOR)*nl;
+  }
+  float hash(vec2 p) {
+    vec3 q = fract(p.xyx*0.1031);
+    q += dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  float noise2(vec2 p) {
+    vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
+  }
+  float fbm(vec2 p) { return 0.67*noise2(p)+0.33*noise2(p*2.03+13.1); }
   void main() {
     vec3 viewDir = normalize(cameraPosition - world);
     float range = distance(cameraPosition, world);
     vec2 tilt = -slope;
-    float offshore = smoothstep(16.0, 30.0, max(abs(world.x), abs(world.z)));
+    vec2 local = abs(world.xz - vec2(${ISLAND_CX.toFixed(1)}, ${ISLAND_CZ.toFixed(1)}));
+    float offshore = smoothstep(70.0, 118.0, max(local.x, local.y));
     float longSwell = dot(world.xz, vec2(0.16, 0.29)) + 0.54 * uTime
                     + 1.2 * sin(dot(world.xz, vec2(0.08, -0.05)));
-    tilt -= offshore * vec2(0.021, 0.043) * cos(longSwell);
+    float resolved = (1.0-smoothstep(0.35,2.8,fwidth(longSwell))) * (1.0-smoothstep(65.0,360.0,range));
+    tilt -= offshore * resolved * vec2(0.021,0.043) * cos(longSwell) * (0.35+0.65*fbm(world.xz*0.05));
     #if WATER_DETAIL > 0
       vec2 uv = world.xz * 0.19 + vec2(0.018, 0.036) * uTime;
       vec2 ripple = texture2D(ripples, uv).rg * 2.0 - 1.0;
@@ -141,26 +222,60 @@ const fragmentShader = `
         vec2 uv2 = vec2(-world.z, world.x) * 0.33 + vec2(0.011, -0.025) * uTime;
         ripple += 0.48 * (texture2D(ripples, uv2).rg * 2.0 - 1.0);
       #endif
-      tilt += ripple * 0.24 * textureReady * (1.0 - 0.80 * smoothstep(26.0, 82.0, range));
+      tilt += ripple * 0.24 * textureReady * (1.0 - 0.80 * smoothstep(32.0, 110.0, range));
     #endif
     vec3 n = normalize(vec3(tilt.x, 1.0, tilt.y));
-    float depth = smoothstep(-0.7, 8.5, coast);
-    vec3 water = mix(shallowColor, deepColor, depth);
-    water *= 0.92 + 0.62 * dot(n.xz, sunDirection.xz);
-    float fresnel = 0.035 + 0.64 * pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
-    water = mix(water, horizonColor, fresnel);
-    float highlight = max(0.0, dot(n, normalize(viewDir + sunDirection)));
-    water += sunColor * (0.055 * pow(highlight, 22.0) + 0.36 * pow(highlight, 115.0));
-
-    // The sand falls by 0.38 units per unit offshore. Crest height moves the waterline.
-    if (coast < 2.0) {
-      float wetDistance = coast + (world.y - (${SEA_LEVEL})) / 0.38;
-      float folds = sin(dot(world.xz, vec2(2.8, -1.7)) + 0.6 * uTime)
-                  + 0.55 * sin(dot(world.xz, vec2(-3.9, 4.8)));
-      float edge = 1.0 - smoothstep(0.035, 0.18, abs(wetDistance - 0.085 + 0.038 * folds));
-      float breaker = 1.0 - smoothstep(0.04, 0.22, abs(wetDistance - 0.75 + 0.28 * sin(1.2 * uTime + coast + 0.34 * folds)));
-      float foam = edge * (0.62 + 0.14 * folds) + breaker * smoothstep(0.1, 1.35, folds) * 0.48;
-      water = mix(water, vec3(0.75, 0.91, 0.87), clamp(foam, 0.0, 0.90));
+    float depth = max(0.0, min(46.0, coast*0.36) + world.y - (${SEA_LEVEL}));
+    vec3 V=viewDir, L=normalize(sunDirection), H=normalize(V+L);
+    // Tropical turquoise absorption/scattering tuned for Miami Biscayne Bay
+    vec3 sigA=vec3(0.58,0.14,0.09), sigS=vec3(0.014,0.036,0.042);
+    float nv=clamp(dot(n,V),0.0001,1.0);
+    vec3 Tv=refract(-V,n,1.0/IOR);
+    float pathLen=clamp(depth/max(-Tv.y,0.16),0.0,45.0);
+    vec3 Tview=exp(-(sigA+sigS)*pathLen);
+    vec4 bedClip=refractMatrix*vec4(world+Tv*pathLen,1.0);
+    vec2 bedUv=bedClip.xy/max(bedClip.w,0.001)*0.5+0.5;
+    vec3 bed=texture2D(uRefractTex,clamp(bedUv,0.002,0.998)).rgb;
+    float softLight=1.0+0.06*(fbm(world.xz*1.2+uTime*0.09)-0.5)*exp(-depth);
+    vec3 shallowMix=mix(shallowColor, deepColor, smoothstep(0.4, 5.5, depth));
+    vec3 scatter=shallowMix*(1.0-Tview);
+    vec3 transmission=bed*Tview*softLight+scatter;
+    vec4 mirror=reflectMatrix*vec4(world,1.0);
+    vec2 mirrorUV=mirror.xy/max(mirror.w,0.001)+n.xz*0.024;
+    vec3 reflection=texture2D(uReflectTex,clamp(mirrorUV,0.002,0.998)).rgb;
+    float farWave=smoothstep(16.0,180.0,range);
+    float mss=0.003+0.00512*2.0;
+    float footprint=max(length(dFdx(world.xz)),length(dFdy(world.xz)));
+    float unresolved=mss*smoothstep(0.12,2.5,footprint);
+    float variance=min(0.008,unresolved+0.25*(dot(dFdx(n),dFdx(n))+dot(dFdy(n),dFdy(n))));
+    float narrow=sqrt(pow(mix(0.026,0.082,farWave),2.0)+variance);
+    float broad=mix(0.14,0.22,farWave);
+    float nh=max(dot(n,H),0.0), nl=max(dot(n,L),0.0), vh=max(dot(V,H),0.0);
+    float glint=0.70*ggx(nh,nv,nl,vh,narrow)+0.30*ggx(nh,nv,nl,vh,broad);
+    vec3 water=mix(transmission,reflection,clamp(fresnelDielectric(nv,IOR),0.02,0.88));
+    water+=sunColor*(0.92*glint/(1.0+glint));
+    water+=vec3(0.006,0.072,0.052)*smoothstep(0.04,0.19,world.y-(${SEA_LEVEL}))*pow(max(dot(-V,L),0.0),3.0);
+    if(depth<0.75) {
+      float tide=0.5+0.5*sin(uTime*0.95+3.0*fbm(world.xz*0.52));
+      float flecks=fbm(world.xz*5.0+vec2(0.17,-0.08)*uTime);
+      float foam=smoothstep(0.56,0.80,flecks)*tide*(1.0-smoothstep(0.12,0.75,depth));
+      water=mix(water,mix(horizonColor,vec3(0.75),0.68),foam*0.48);
+    }
+    water=mix(bed,water,smoothstep(0.0,0.14,depth));
+    vec3 haze=horizonColor+0.045*sunColor*pow(max(dot(-V,L),0.0),22.0);
+    water=mix(water,haze,smoothstep(420.0,650.0,range));
+    if(!gl_FrontFacing) {
+      float c=clamp(dot(-n,V),0.0,1.0);
+      vec3 ray=refract(-V,-n,IOR);
+      vec3 sky=mix(horizonColor,vec3(0.085,0.34,0.52),max(ray.y,0.0))
+               +sunColor*pow(max(dot(ray,L),0.0),180.0);
+      vec3 bottomRay=reflect(-V,-n);
+      float bottomPath=min(45.0,depth/max(0.16,-bottomRay.y));
+      vec2 bottomXZ=world.xz+bottomRay.xz*bottomPath;
+      vec3 submerged=deepColor+vec3(0.06,0.14,0.10)*exp(-(sigA+sigS)*bottomPath)
+                     *(0.55+0.45*fbm(bottomXZ*1.6+uTime*0.12));
+      water=mix(sky,submerged,fresnelDielectric(c,1.0/IOR));
+      water=mix(water,deepColor,smoothstep(1.8,30.0,range));
     }
     gl_FragColor = vec4(water, 1.0);
     #include <tonemapping_fragment>
@@ -169,21 +284,36 @@ const fragmentShader = `
 `;
 
 export class CoastalWater {
+  private readonly mirror = new Reflector(new THREE.PlaneGeometry(1, 1), {
+    textureWidth: 1,
+    textureHeight: 1,
+    multisample: 0,
+    clipBias: 0.001,
+  });
+  private readonly refraction = new THREE.WebGLRenderTarget(1, 1);
+  private readonly size = new THREE.Vector2();
+  private readonly inversePlane = new THREE.Matrix4();
+  private frame = 0;
   private quality: QualityTier;
   private texture: THREE.Texture | null = null;
   private disposed = false;
   private readonly material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
     vertexShader,
     fragmentShader,
     uniforms: {
+      uReflectTex: { value: this.mirror.getRenderTarget().texture },
+      uRefractTex: { value: this.refraction.texture },
+      reflectMatrix: { value: new THREE.Matrix4() },
+      refractMatrix: { value: new THREE.Matrix4() },
       uTime: { value: 0 },
       swell: { value: SWELL },
       crossSwell: { value: CROSS_SWELL },
-      sunDirection: { value: new THREE.Vector3() },
-      sunColor: { value: new THREE.Color() },
-      horizonColor: { value: new THREE.Color() },
-      shallowColor: { value: new THREE.Color() },
-      deepColor: { value: new THREE.Color() },
+      sunDirection: { value: new THREE.Vector3(0.5, 0.7, 0.5).normalize() },
+      sunColor: { value: new THREE.Color('#fff5e0') },
+      horizonColor: { value: new THREE.Color('#9be3f5') },
+      shallowColor: { value: new THREE.Color('#28d5c8') },
+      deepColor: { value: new THREE.Color('#07445a') },
       ripples: { value: null },
       textureReady: { value: 0 },
     },
@@ -192,6 +322,10 @@ export class CoastalWater {
 
   constructor(quality: QualityTier) {
     this.quality = quality;
+    this.mirror.rotation.x = -Math.PI / 2;
+    this.mirror.position.y = SEA_LEVEL;
+    this.mirror.updateMatrixWorld();
+    this.inversePlane.copy(this.mirror.matrixWorld).invert();
     this.mesh = new THREE.Mesh(waterGeometry(quality), this.material);
     this.configureDetail();
   }
@@ -229,9 +363,72 @@ export class CoastalWater {
     const u = this.material.uniforms;
     u.sunDirection.value.copy(sun.position).normalize();
     u.sunColor.value.copy(sun.color);
-    u.horizonColor.value.set(golden ? '#ffbc93' : '#b5dfee');
-    u.shallowColor.value.set(golden ? '#78ab9c' : '#62c6b7');
-    u.deepColor.value.set(golden ? '#1c5366' : '#12677e');
+    u.horizonColor.value.set(golden ? '#f49d6e' : '#a8e6f6');
+    u.shallowColor.value.set(golden ? '#55b0a6' : '#26d6c9');
+    u.deepColor.value.set(golden ? '#0d3948' : '#074359');
+  }
+
+  setTimeLighting(
+    sunDir: THREE.Vector3,
+    sunColor: THREE.Color,
+    horizonColor: THREE.Color,
+    shallowColor: THREE.Color,
+    deepColor: THREE.Color
+  ) {
+    const u = this.material.uniforms;
+    u.sunDirection.value.copy(sunDir).normalize();
+    u.sunColor.value.copy(sunColor);
+    u.horizonColor.value.copy(horizonColor);
+    u.shallowColor.value.copy(shallowColor);
+    u.deepColor.value.copy(deepColor);
+  }
+
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    const interval = this.quality === 'lite' ? 3 : this.quality === 'balanced' ? 2 : 1;
+    if (this.frame++ % interval) return;
+    renderer.getDrawingBufferSize(this.size);
+    const scale = Math.min(
+      0.5,
+      { lite: 256, balanced: 480, ultra: 896 }[this.quality] / Math.max(this.size.x, this.size.y)
+    );
+    const w = Math.max(1, Math.round(this.size.x * scale));
+    const h = Math.max(1, Math.round(this.size.y * scale));
+    this.refraction.setSize(w, h);
+    this.mirror.getRenderTarget().setSize(w, h);
+    const target = renderer.getRenderTarget();
+    const mask = camera.layers.mask;
+    const shadows = renderer.shadowMap.autoUpdate;
+    this.mesh.visible = false;
+    try {
+      camera.updateMatrixWorld();
+      renderer.shadowMap.autoUpdate = false;
+      if (camera.position.y > SEA_LEVEL) {
+        this.mirror.onBeforeRender(
+          renderer,
+          scene,
+          camera,
+          this.mirror.geometry,
+          this.mirror.material as THREE.Material,
+          null!
+        );
+        const mirrorMat = this.mirror.material as THREE.ShaderMaterial;
+        this.material.uniforms.reflectMatrix.value
+          .copy(mirrorMat.uniforms.textureMatrix.value)
+          .multiply(this.inversePlane);
+      }
+      camera.layers.set(11);
+      this.material.uniforms.refractMatrix.value.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse
+      );
+      renderer.setRenderTarget(this.refraction);
+      renderer.render(scene, camera);
+    } finally {
+      camera.layers.mask = mask;
+      renderer.shadowMap.autoUpdate = shadows;
+      renderer.setRenderTarget(target);
+      this.mesh.visible = true;
+    }
   }
 
   update(time: number) {
@@ -253,7 +450,6 @@ export class CoastalWater {
       dx += gradient * (w.x - 0.82 * 0.32 * w.y * Math.cos(bend));
       dz += gradient * (w.y + 0.82 * 0.32 * w.x * Math.cos(bend));
     }
-    // YXZ keeps the mooring heading while pitching and rolling in boat space.
     const yaw = mesh.rotation.y;
     mesh.position.y = height - 0.055;
     mesh.rotation.set(
@@ -266,6 +462,9 @@ export class CoastalWater {
 
   dispose() {
     this.disposed = true;
+    this.mirror.geometry.dispose();
+    this.mirror.dispose();
+    this.refraction.dispose();
     this.mesh.geometry.dispose();
     this.texture?.dispose();
     this.material.dispose();

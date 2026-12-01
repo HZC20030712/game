@@ -2,21 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   IconArrowLeft,
-  IconBuildingSkyscraper,
+  IconClock,
   IconExternalLink,
+  IconMusic,
+  IconMusicOff,
   IconPlayerSkipForward,
-  IconRefresh,
-  IconSun,
-  IconSunset2,
-  IconUsers,
+  IconStarFilled,
+  IconVolume,
+  IconVolumeOff,
 } from '@tabler/icons-react';
 import { getCatalogGames, type CatalogGame } from '@/api/games';
 import {
   WORLD_ZONES,
-  type LightingPreset,
+  type BoathouseDetailMode,
+  type GtaHudSnapshot,
   type QualityTier,
   type ZoneId,
-  type ZoneScreenProjection,
 } from '@/core/world-engine/types';
 import { WorldEngine } from '@/core/world-engine/WorldEngine';
 import { cn } from '@/lib/utils';
@@ -25,12 +26,6 @@ export const Route = createFileRoute('/world')({
   loader: () => getCatalogGames(),
   component: WorldLobbyPage,
 });
-
-const CHANNELS = [
-  { id: 'ch-01', label: 'Channel #01', crowd: 28, seed: 1 },
-  { id: 'ch-02', label: 'Channel #02', crowd: 54, seed: 2 },
-  { id: 'ch-03', label: 'Channel #03 (Peak)', crowd: 76, seed: 3 },
-] as const;
 
 function mapGamesToZones(games: CatalogGame[]): Record<ZoneId, CatalogGame[]> {
   const buckets: Record<ZoneId, CatalogGame[]> = {
@@ -73,6 +68,195 @@ function mapGamesToZones(games: CatalogGame[]): Record<ZoneId, CatalogGame[]> {
   return buckets;
 }
 
+const RADAR_SIZE = 152;
+const RADAR_HALF = RADAR_SIZE / 2;
+const RADAR_RANGE = 52; // world units radius shown on minimap
+
+function GtaRadar({ hud }: { hud: GtaHudSnapshot }) {
+  const px = hud.playerX;
+  const pz = hud.playerZ;
+  const headingDeg = (-hud.playerYaw * 180) / Math.PI + 180;
+
+  return (
+    <div
+      className={cn(
+        'relative overflow-hidden rounded-xl border-2 bg-[#071521]/85 shadow-[0_8px_28px_rgba(0,0,0,0.65)] backdrop-blur-md',
+        hud.wantedStars > 0
+          ? 'border-[#ff3b6b]/85 shadow-[0_0_20px_rgba(255,59,107,0.45)]'
+          : 'border-white/25'
+      )}
+      style={{ width: RADAR_SIZE, height: RADAR_SIZE }}
+    >
+      {/* Police chase red/blue radar rim pulse */}
+      {hud.wantedStars > 0 && (
+        <div className="pointer-events-none absolute inset-0 animate-pulse bg-gradient-to-tr from-[#ef4444]/18 via-transparent to-[#3b82f6]/22" />
+      )}
+
+      <svg
+        width={RADAR_SIZE}
+        height={RADAR_SIZE}
+        viewBox={`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`}
+        className="block"
+      >
+        {/* Subtle Miami coastal grid */}
+        <defs>
+          <radialGradient id="radarWater" cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#0f293a" />
+            <stop offset="100%" stopColor="#061420" />
+          </radialGradient>
+        </defs>
+        <rect width={RADAR_SIZE} height={RADAR_SIZE} fill="url(#radarWater)" />
+
+        {/* Crosshair rings */}
+        <circle
+          cx={RADAR_HALF}
+          cy={RADAR_HALF}
+          r={RADAR_HALF * 0.48}
+          fill="none"
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth="1"
+        />
+        <circle
+          cx={RADAR_HALF}
+          cy={RADAR_HALF}
+          r={RADAR_HALF * 0.86}
+          fill="none"
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth="1"
+        />
+        <line
+          x1={RADAR_HALF}
+          y1={0}
+          x2={RADAR_HALF}
+          y2={RADAR_SIZE}
+          stroke="rgba(255,255,255,0.06)"
+          strokeWidth="1"
+        />
+        <line
+          x1={0}
+          y1={RADAR_HALF}
+          x2={RADAR_SIZE}
+          y2={RADAR_HALF}
+          stroke="rgba(255,255,255,0.06)"
+          strokeWidth="1"
+        />
+
+        {/* World Blips (North = -Z, East = +X) */}
+        {hud.blips.map((b) => {
+          const dx = b.x - px;
+          const dz = b.z - pz;
+          const sx = RADAR_HALF + (dx / RADAR_RANGE) * RADAR_HALF;
+          const sy = RADAR_HALF + (dz / RADAR_RANGE) * RADAR_HALF;
+          const clampedX = Math.max(6, Math.min(RADAR_SIZE - 6, sx));
+          const clampedY = Math.max(6, Math.min(RADAR_SIZE - 6, sy));
+          const isEdge = sx !== clampedX || sy !== clampedY;
+
+          if (b.kind === 'car' && isEdge) return null;
+
+          if (b.kind === 'police') {
+            return (
+              <g key={b.id}>
+                <circle
+                  cx={clampedX}
+                  cy={clampedY}
+                  r={4.2}
+                  fill="#ef4444"
+                  opacity={0.4}
+                />
+                <circle
+                  cx={clampedX}
+                  cy={clampedY}
+                  r={2.8}
+                  fill="#3b82f6"
+                  stroke="#ffffff"
+                  strokeWidth="0.9"
+                />
+              </g>
+            );
+          }
+          if (b.kind === 'respray') {
+            return (
+              <rect
+                key={b.id}
+                x={clampedX - 3.5}
+                y={clampedY - 3.5}
+                width={7}
+                height={7}
+                rx={1.5}
+                fill="#22d3ee"
+                stroke="#061420"
+                strokeWidth="1"
+              />
+            );
+          }
+          if (b.kind === 'upgrade') {
+            return (
+              <rect
+                key={b.id}
+                x={clampedX - 3.5}
+                y={clampedY - 3.5}
+                width={7}
+                height={7}
+                rx={1.5}
+                fill="#f59e0b"
+                stroke="#061420"
+                strokeWidth="1"
+              />
+            );
+          }
+          if (b.kind === 'arcade' || b.kind === 'zone') {
+            return (
+              <circle
+                key={b.id}
+                cx={clampedX}
+                cy={clampedY}
+                r={3.2}
+                fill="#ff4288"
+                stroke="#ffffff"
+                strokeWidth="0.8"
+              />
+            );
+          }
+          return (
+            <circle
+              key={b.id}
+              cx={clampedX}
+              cy={clampedY}
+              r={2.0}
+              fill="rgba(226,232,240,0.75)"
+            />
+          );
+        })}
+
+        {/* Player directional arrow */}
+        <g
+          transform={`translate(${RADAR_HALF}, ${RADAR_HALF}) rotate(${headingDeg})`}
+        >
+          <polygon
+            points="0,-6.5 4.8,5.5 0,2.8 -4.8,5.5"
+            fill="#ffffff"
+            stroke="#061420"
+            strokeWidth="1.2"
+          />
+        </g>
+      </svg>
+
+      {/* North compass badge */}
+      <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 rounded bg-black/70 px-1 text-[9px] font-black tracking-wider text-white/85">
+        N
+      </span>
+
+      {/* Legend strip */}
+      <div className="pointer-events-none absolute right-1 bottom-1 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[8px] font-bold text-white/80">
+        <span className="size-1.5 rounded-sm bg-[#22d3ee]" />
+        <span>Spray</span>
+        <span className="size-1.5 rounded-full bg-[#ff4288]" />
+        <span>Arcade</span>
+      </div>
+    </div>
+  );
+}
+
 function WorldLobbyPage() {
   const catalogGames = Route.useLoaderData();
   const zoneGames = useMemo(() => mapGamesToZones(catalogGames), [catalogGames]);
@@ -80,21 +264,11 @@ function WorldLobbyPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WorldEngine | null>(null);
 
-  const [channelIdx, setChannelIdx] = useState(0);
   const [quality, setQuality] = useState<QualityTier>('ultra');
-  const [lighting, setLighting] = useState<LightingPreset>('daylight');
-  const [projections, setProjections] = useState<ZoneScreenProjection[]>([]);
-  const [telemetry, setTelemetry] = useState({
-    fps: 60,
-    p95Ms: 0,
-    drawCalls: 0,
-    triangles: 0,
-  });
-  const [hoveredZone, setHoveredZone] = useState<ZoneId | null>(null);
-  const [nearZone, setNearZone] = useState<ZoneId | null>(null);
+  const [hud, setHud] = useState<GtaHudSnapshot | null>(null);
   const [loadedMs, setLoadedMs] = useState<number | null>(null);
 
-  // Active Unified Lobby Game Stage
+  // Active Unified Lobby D1 Game Stage
   const [activeZoneId, setActiveZoneId] = useState<ZoneId | null>(null);
   const [activeGameIndex, setActiveGameIndex] = useState(0);
   const [isDiving, setIsDiving] = useState(false);
@@ -114,6 +288,7 @@ function WorldLobbyPage() {
 
   const exitStage = () => {
     setActiveZoneId(null);
+    engineRef.current?.resetCamera();
     engineRef.current?.resume();
   };
 
@@ -124,6 +299,7 @@ function WorldLobbyPage() {
     const engine = new WorldEngine();
     engineRef.current = engine;
 
+    const unsubHud = engine.on('hud', setHud);
     const unsubReady = engine.on('ready', ({ loadTimeMs, quality: q }) => {
       setLoadedMs(loadTimeMs);
       setQuality(q);
@@ -131,36 +307,65 @@ function WorldLobbyPage() {
     const unsubQuality = engine.on('qualityChanged', ({ quality: q }) => {
       setQuality(q);
     });
-    const unsubProj = engine.on(
-      'projections',
-      ({ zones, fps, p95Ms, drawCalls, triangles }) => {
-        setProjections(zones);
-        setTelemetry({ fps, p95Ms, drawCalls, triangles });
-      }
-    );
-    const unsubHover = engine.on('hoverZone', ({ zoneId }) => {
-      setHoveredZone(zoneId);
-    });
-    const unsubNear = engine.on('nearZone', ({ zoneId }) => {
-      setNearZone(zoneId);
-    });
     const unsubEnter = engine.on('enterZone', ({ zoneId }) => {
       void enterZone(zoneId);
     });
 
+    const featuredBeachGame =
+      zoneGames.beach.find((g) => g.embeddable) ?? zoneGames.beach[0] ?? null;
+    if (featuredBeachGame) {
+      engine.setBoathouseGame({
+        slug: featuredBeachGame.slug,
+        title: featuredBeachGame.titleZh || featuredBeachGame.titleEn,
+        category: featuredBeachGame.genres[0] || '休闲',
+        accentColor: '#f59e0b',
+        coverUrl:
+          featuredBeachGame.coverWebpUrl ||
+          featuredBeachGame.coverUrl ||
+          undefined,
+      });
+    }
+
+    // Clean debug/test helpers (zero Three.js objects)
+    (window as unknown as Record<string, unknown>).__worldDebug = {
+      getHudState: () => engine.getHudState(),
+      getSimTime: () => engine.getSimTime(),
+      triggerCarjack: () => engine.triggerCarjack(),
+      triggerPunch: () => engine.triggerPunch(),
+      triggerInteract: () => engine.triggerInteract(),
+      setTimeOfDay: (h: number) => engine.setTimeOfDay(h),
+      cycleTimeOfDay: () => engine.cycleTimeOfDay(),
+      addCash: (n: number) => engine.addCash(n),
+      toggleMute: () => engine.toggleMute(),
+      toggleMusic: () => engine.toggleMusic(),
+      getTextureMemoryReport: () => engine.getTextureMemoryReport(),
+      ringPierBell: () => engine.ringPierBell(),
+      setBoathouseOpen: (open: boolean) => engine.setBoathouseOpen(open),
+      setBoathouseDetailMode: (mode: BoathouseDetailMode) =>
+        engine.setBoathouseDetailMode(mode),
+      focusStreetCorner: () => engine.focusStreetCorner(),
+      focusBoathouse: () => engine.focusBoathouse(),
+      resetCamera: () => engine.resetCamera(),
+      setQuality: (q: QualityTier) => {
+        setQuality(q);
+        engine.setQuality(q, 'manual');
+      },
+      enterZone: (zoneId: ZoneId) => void enterZone(zoneId),
+      exitStage: () => exitStage(),
+    };
+
     void engine.mount(canvas, {
       quality: 'auto',
       lighting: 'daylight',
-      crowdCount: CHANNELS[0].crowd,
+      crowdCount: 44,
     });
 
     return () => {
+      unsubHud();
       unsubReady();
       unsubQuality();
-      unsubProj();
-      unsubHover();
-      unsubNear();
       unsubEnter();
+      delete (window as unknown as Record<string, unknown>).__worldDebug;
       engine.unmount();
       engineRef.current = null;
     };
@@ -168,236 +373,312 @@ function WorldLobbyPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && nearZone && !activeZoneId) {
-        void enterZone(nearZone);
-      } else if (e.key === 'Escape' && activeZoneId) {
+      if (e.key === 'Escape' && activeZoneId) {
         exitStage();
+      } else if (e.key === 'Enter' && hud?.nearbyZoneId && !activeZoneId) {
+        void enterZone(hud.nearbyZoneId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [nearZone, activeZoneId]);
-
-  const handleChannelChange = (idx: number) => {
-    setChannelIdx(idx);
-    const ch = CHANNELS[idx];
-    engineRef.current?.setCrowdCount(ch.crowd, ch.seed);
-  };
+  }, [activeZoneId, hud?.nearbyZoneId]);
 
   const activeZone = WORLD_ZONES.find((z) => z.id === activeZoneId) ?? null;
   const activeList = activeZoneId ? zoneGames[activeZoneId] : [];
   const activeGame = activeList[activeGameIndex] ?? null;
-  const currentChannel = CHANNELS[channelIdx];
+
+  const rpmPercent = hud
+    ? Math.max(0, Math.min(100, ((hud.rpm - 800) / (7200 - 800)) * 100))
+    : 0;
+  const healthPercent = hud
+    ? Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100))
+    : 100;
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-[#27586b] text-white select-none">
-      {/* ── True 3D Free-Camera Three.js Canvas (Real CC0 GLB Metropolis) ── */}
-      <canvas ref={canvasRef} className="block h-full w-full" />
+    <div className="fixed inset-0 z-40 overflow-hidden bg-[#0b1f2e] text-white select-none">
+      {/* ── Native Three.js 4x Miami Open-World Canvas ── */}
+      <canvas ref={canvasRef} className="block h-full w-full touch-none" />
 
-      {/* ── 3D-Projected Floating Landmark Labels ── */}
-      {!activeZoneId &&
-        projections.map((p) => {
-          if (!p.visible) return null;
-          const zone = WORLD_ZONES.find((z) => z.id === p.id);
-          if (!zone) return null;
-          const count = zoneGames[zone.id].length;
-          const isActive = hoveredZone === zone.id || nearZone === zone.id;
-          return (
-            <button
-              key={zone.id}
-              type="button"
-              onClick={() => void enterZone(zone.id)}
-              style={{
-                transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
-              }}
-              className={cn(
-                'absolute top-0 left-0 z-10 flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-left backdrop-blur-md transition-all',
-                isActive
-                  ? 'scale-105 border-white/60 bg-[#160b24]/95 shadow-[0_0_24px_rgba(255,66,136,0.45)]'
-                  : 'border-white/20 bg-[#0b0510]/80 hover:border-white/45'
-              )}
-            >
-              <span
-                className="size-2.5 shrink-0 rounded-full ring-2 ring-white/35"
-                style={{ backgroundColor: zone.accentColor }}
-              />
-              <div>
-                <div className="whitespace-nowrap text-xs font-extrabold leading-none text-white">
-                  {zone.labelZh}
+      {/* ── Crisp GTA-Style Minimal HUD Overlay ── */}
+      {!activeZoneId && hud && (
+        <>
+          {/* Top-Left: Vice Miami Badge & Compact Controls */}
+          <div className="pointer-events-none absolute top-3.5 left-3.5 z-20 flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#090d16]/75 px-3 py-1.5 backdrop-blur-md">
+              <span className="bg-gradient-to-r from-[#ff4fa3] via-[#ff9e64] to-[#22d3ee] bg-clip-text text-xs font-black tracking-wider text-transparent uppercase">
+                VICE MIAMI 1986
+              </span>
+              <span className="text-[10px] font-semibold text-white/45">·</span>
+              <span className="text-[10px] font-bold text-[#34d399]">
+                {loadedMs ? `${loadedMs}ms` : 'LIVE'}
+              </span>
+            </div>
+            <div className="hidden rounded-lg border border-white/10 bg-[#090d16]/65 px-2.5 py-1 text-[10px] font-medium text-white/75 backdrop-blur-sm sm:block">
+              <span className="font-bold text-white">WASD</span> Move/Drive ·{' '}
+              <span className="font-bold text-white">Shift</span> Sprint ·{' '}
+              <span className="font-bold text-white">Space</span> Jump/Drift ·{' '}
+              <span className="font-bold text-white">F</span> Car ·{' '}
+              <span className="font-bold text-white">J</span>/Click Fight ·{' '}
+              <span className="font-bold text-white">E</span> Shop/Arcade ·{' '}
+              <span className="font-bold text-white">T</span> Time
+            </div>
+          </div>
+
+          {/* Top-Right: Cash, Wanted Stars, 24h Clock, Controls & Telemetry */}
+          <div className="absolute top-3.5 right-3.5 z-20 flex flex-col items-end gap-2">
+            {/* Cash + Wanted Stars */}
+            <div className="flex flex-col items-end">
+              <div
+                data-testid="hud-cash"
+                className="font-mono text-2xl font-black tracking-tight text-[#4ade80] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
+              >
+                ${hud.cash.toLocaleString()}
+              </div>
+
+              {/* 1-5 Wanted Stars */}
+              <div
+                data-testid="hud-wanted"
+                className="mt-0.5 flex items-center gap-1"
+              >
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const active = star <= hud.wantedStars;
+                  return (
+                    <IconStarFilled
+                      key={star}
+                      className={cn(
+                        'size-4 transition-all',
+                        active
+                          ? hud.isSirenActive
+                            ? star % 2 === 0
+                              ? 'animate-pulse text-[#3b82f6] drop-shadow-[0_0_8px_#3b82f6]'
+                              : 'animate-pulse text-[#ef4444] drop-shadow-[0_0_8px_#ef4444]'
+                            : 'text-[#facc15] drop-shadow-[0_0_6px_rgba(250,204,21,0.8)]'
+                          : 'text-white/20'
+                      )}
+                    />
+                  );
+                })}
+              </div>
+
+              {hud.wantedStars > 0 && hud.isEvading && (
+                <div className="mt-1 flex items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                  <span>EVADING</span>
+                  <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/15">
+                    <div
+                      className="h-full bg-sky-400 transition-all"
+                      style={{ width: `${Math.round(hud.evasionProgress * 100)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-0.5 whitespace-nowrap text-[10px] font-medium leading-none text-white/70">
-                  {zone.subtitleZh} · {count} 款
+              )}
+            </div>
+
+            {/* 24h Clock + Time Cycle + Audio/Music + Quality */}
+            <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-xl border border-white/15 bg-[#090d16]/80 px-2 py-1.5 backdrop-blur-md">
+              <button
+                type="button"
+                data-testid="hud-time-toggle"
+                onClick={() => engineRef.current?.cycleTimeOfDay()}
+                title="Cycle Time of Day (T)"
+                className="flex cursor-pointer items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-amber-300 hover:bg-white/20"
+              >
+                <IconClock className="size-3.5" />
+                <span className="font-mono">{hud.formattedTime}</span>
+                <span className="text-[9px] uppercase text-white/60">
+                  {hud.timePhase}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="hud-mute-toggle"
+                onClick={() => engineRef.current?.toggleMute()}
+                title="Mute / Unmute Audio (M)"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-lg bg-white/10 text-white/85 hover:bg-white/20"
+              >
+                {hud.muted ? (
+                  <IconVolumeOff className="size-3.5 text-rose-400" />
+                ) : (
+                  <IconVolume className="size-3.5 text-emerald-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMusic()}
+                title="Toggle 80s Synthwave Radio"
+                className="flex size-7 cursor-pointer items-center justify-center rounded-lg bg-white/10 text-white/85 hover:bg-white/20"
+              >
+                {hud.musicEnabled ? (
+                  <IconMusic className="size-3.5 text-[#ff4fa3]" />
+                ) : (
+                  <IconMusicOff className="size-3.5 text-white/45" />
+                )}
+              </button>
+
+              <span className="text-white/20">|</span>
+
+              {(['ultra', 'balanced', 'lite'] as const).map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => {
+                    setQuality(tier);
+                    engineRef.current?.setQuality(tier, 'manual');
+                  }}
+                  className={cn(
+                    'cursor-pointer rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase transition-colors',
+                    quality === tier
+                      ? 'bg-[#22d3ee] text-[#071521]'
+                      : 'bg-white/[0.06] text-white/65 hover:bg-white/15 hover:text-white'
+                  )}
+                >
+                  {tier === 'balanced' ? 'Med' : tier}
+                </button>
+              ))}
+            </div>
+
+            {/* Compact Telemetry */}
+            <div
+              data-testid="hud-telemetry"
+              className="flex items-center gap-2 rounded-full border border-white/10 bg-[#090d16]/75 px-3 py-0.5 font-mono text-[10px] font-semibold text-white/75 backdrop-blur-md"
+            >
+              <span>
+                FPS <b className="text-[#34d399]">{hud.fps}</b>
+              </span>
+              <span className="text-white/25">·</span>
+              <span>
+                P95 <b className="text-white/90">{hud.p95Ms.toFixed(1)}ms</b>
+              </span>
+              <span className="text-white/25">·</span>
+              <span>
+                DC <b className="text-[#38bdf8]">{hud.drawCalls}</b>
+              </span>
+            </div>
+          </div>
+
+          {/* Bottom-Left: GTA Radar Minimap + Health Bar */}
+          <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex flex-col gap-1.5">
+            <GtaRadar hud={hud} />
+
+            {/* Health Bar */}
+            <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-[#090d16]/85 px-2 py-1 backdrop-blur-md">
+              <span className="text-[10px] font-black tracking-wider text-emerald-400">
+                HP
+              </span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className={cn(
+                    'h-full transition-all',
+                    healthPercent > 35 ? 'bg-emerald-400' : 'bg-rose-500'
+                  )}
+                  style={{ width: `${healthPercent}%` }}
+                />
+              </div>
+              <span className="font-mono text-[10px] font-bold text-white/85">
+                {Math.round(hud.health)}
+              </span>
+            </div>
+          </div>
+
+          {/* Bottom-Center: Toast Banner & Contextual Action Prompt */}
+          <div className="pointer-events-none absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+            {hud.toast && (
+              <div className="rounded-full border border-[#ff4fa3]/45 bg-[#090d16]/88 px-4 py-1 text-xs font-extrabold text-[#fde047] shadow-lg backdrop-blur-md">
+                {hud.toast}
+              </div>
+            )}
+
+            {hud.contextPrompt && (
+              <div
+                data-testid="hud-context-prompt"
+                className="rounded-xl border border-white/20 bg-[#090d16]/85 px-4 py-1.5 text-xs font-extrabold tracking-wide text-white shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md"
+              >
+                {hud.contextPrompt}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom-Right: GTA Speedometer (Driving) OR Quick D1 Arcade Zones (On Foot) */}
+          {hud.inVehicle ? (
+            <div
+              data-testid="hud-speedometer"
+              className="pointer-events-none absolute right-4 bottom-4 z-20 w-52 rounded-2xl border border-white/20 bg-[#090d16]/85 p-3 shadow-[0_8px_28px_rgba(0,0,0,0.65)] backdrop-blur-md"
+            >
+              <div className="flex items-baseline justify-between">
+                <span className="truncate text-[11px] font-extrabold text-[#ff4fa3]">
+                  {hud.vehicleLabel}
+                </span>
+                {hud.isDrifting && (
+                  <span className="animate-pulse rounded bg-[#facc15] px-1.5 py-0.5 text-[9px] font-black text-black">
+                    DRIFT
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1 flex items-baseline justify-between">
+                <div className="flex items-baseline gap-1">
+                  <span className="font-mono text-4xl font-black leading-none tracking-tight text-white">
+                    {hud.speedKmh}
+                  </span>
+                  <span className="text-[10px] font-bold text-white/55">
+                    KM/H
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-end">
+                  <span className="text-[9px] font-bold text-white/45">
+                    GEAR
+                  </span>
+                  <span className="font-mono text-xl font-black leading-none text-[#22d3ee]">
+                    {hud.gear}
+                  </span>
                 </div>
               </div>
-            </button>
-          );
-        })}
 
-      {/* ── Top-Left HUD: True 3D Free-Camera Controls ── */}
-      <div className="pointer-events-none absolute top-4 left-4 z-20 flex flex-col gap-2">
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#0b0510]/82 px-4 py-2.5 backdrop-blur-md">
-          <IconBuildingSkyscraper className="size-5 text-[#ff4288]" />
-          <div>
-            <div className="flex items-center gap-2 text-sm font-extrabold tracking-tight">
-              <span>真 3D 自由视角滨海都会</span>
-              <span className="rounded-full bg-[#10b981]/20 px-2 py-0.5 text-[10px] font-bold text-[#34d399]">
-                {loadedMs ? `GLB ${loadedMs}ms` : '加载中...'}
-              </span>
+              {/* RPM Bar */}
+              <div className="mt-2">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className={cn(
+                      'h-full transition-all duration-75',
+                      rpmPercent > 85
+                        ? 'bg-rose-500'
+                        : rpmPercent > 65
+                          ? 'bg-amber-400'
+                          : 'bg-[#22d3ee]'
+                    )}
+                    style={{ width: `${rpmPercent}%` }}
+                  />
+                </div>
+                <div className="mt-1 flex items-center justify-between font-mono text-[9px] text-white/55">
+                  <span>{hud.rpm} RPM</span>
+                  <span>HP {hud.vehicleHealth}%</span>
+                </div>
+              </div>
             </div>
-            <div className="text-[11px] text-white/65">
-              左键 360° 自由旋转 · 右键平移 · 滚轮缩放 · WASD 漫游 · 点击地标俯冲开玩
+          ) : (
+            <div className="absolute right-4 bottom-4 z-20 flex max-w-[260px] flex-wrap justify-end gap-1.5">
+              {WORLD_ZONES.map((zone) => (
+                <button
+                  key={zone.id}
+                  type="button"
+                  onClick={() => void enterZone(zone.id)}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-[#090d16]/80 px-2.5 py-1.5 text-[11px] font-bold text-white/85 backdrop-blur-md transition-colors hover:border-white/40 hover:bg-white/15 hover:text-white"
+                >
+                  <span
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: zone.accentColor }}
+                  />
+                  <span>{zone.labelZh}</span>
+                </button>
+              ))}
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Top-Right HUD: Channel Sharding Switcher + Live 3D Telemetry ── */}
-      <div className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
-        <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#0b0510]/85 px-3 py-2 backdrop-blur-md">
-          <IconUsers className="size-4 text-[#38bdf8]" />
-          <div className="flex items-center gap-1">
-            {CHANNELS.map((ch, idx) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => handleChannelChange(idx)}
-                className={cn(
-                  'cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors',
-                  channelIdx === idx
-                    ? 'bg-[#ff4288] text-white'
-                    : 'bg-white/[0.06] text-white/70 hover:bg-white/15 hover:text-white'
-                )}
-              >
-                {ch.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => engineRef.current?.resetCamera()}
-            title="重置视角"
-            className="ml-1 flex size-7 cursor-pointer items-center justify-center rounded-lg bg-white/[0.06] text-white/75 hover:bg-white/15 hover:text-white"
-          >
-            <IconRefresh className="size-3.5" />
-          </button>
-        </div>
-
-        {/* Quality Tier (Ultra / Balanced / Lite) + Daylight / Golden Hour */}
-        <div className="flex flex-wrap items-center justify-end gap-1.5 rounded-2xl border border-white/15 bg-[#0b0510]/85 px-2.5 py-1.5 backdrop-blur-md">
-          {(
-            [
-              ['ultra', '高配 Ultra'],
-              ['balanced', '均衡 Mobile'],
-              ['lite', '流畅 Lite'],
-            ] as const
-          ).map(([tier, label]) => (
-            <button
-              key={tier}
-              type="button"
-              onClick={() => {
-                setQuality(tier);
-                engineRef.current?.setQuality(tier, 'manual');
-              }}
-              className={cn(
-                'cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition-colors',
-                quality === tier
-                  ? 'bg-[#38bdf8] text-[#0b0510]'
-                  : 'bg-white/[0.06] text-white/70 hover:bg-white/15 hover:text-white'
-              )}
-            >
-              {label}
-            </button>
-          ))}
-
-          <span className="mx-0.5 text-white/20">|</span>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next: LightingPreset =
-                lighting === 'daylight' ? 'golden' : 'daylight';
-              setLighting(next);
-              engineRef.current?.setLighting(next);
-            }}
-            className="flex cursor-pointer items-center gap-1 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-white/15"
-            title="切换光照氛围"
-          >
-            {lighting === 'daylight' ? (
-              <>
-                <IconSun className="size-3.5" />
-                <span>日光</span>
-              </>
-            ) : (
-              <>
-                <IconSunset2 className="size-3.5" />
-                <span>黄昏</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-3 rounded-full border border-white/12 bg-[#0b0510]/78 px-3.5 py-1 text-[11px] font-semibold text-white/75 backdrop-blur-md">
-          <span>
-            在线: <b className="text-white">{currentChannel.crowd + 1}/80</b>
-          </span>
-          <span className="text-white/25">|</span>
-          <span>
-            FPS: <b className="text-[#34d399]">{telemetry.fps}</b> · P95 {telemetry.p95Ms.toFixed(1)} ms
-          </span>
-          <span className="text-white/25">|</span>
-          <span>
-            Draw Calls: <b className="text-[#38bdf8]">{telemetry.drawCalls}</b>
-          </span>
-          <span className="hidden text-white/25 sm:inline">|</span>
-          <span className="hidden sm:inline">
-            面数:{' '}
-            <b className="text-white/90">
-              {Math.round(telemetry.triangles / 1000)}K
-            </b>
-          </span>
-        </div>
-      </div>
-
-      {/* ── Proximity Portal Prompt (when walking into a landmark via WASD) ── */}
-      {nearZone && !activeZoneId && (
-        <div className="absolute bottom-20 left-1/2 z-20 -translate-x-1/2">
-          <button
-            type="button"
-            onClick={() => void enterZone(nearZone)}
-            className="arcade-play-cta flex cursor-pointer items-center gap-2 rounded-full px-6 py-2.5 text-sm font-extrabold text-white shadow-[0_8px_28px_rgba(255,66,136,0.45)]"
-          >
-            <span>
-              进入 {WORLD_ZONES.find((z) => z.id === nearZone)?.labelZh} 游戏池
-              (按 Enter)
-            </span>
-          </button>
-        </div>
+          )}
+        </>
       )}
 
-      {/* ── Bottom Quick-Jump District Dock ── */}
-      {!activeZoneId && (
-        <div className="absolute bottom-4 left-1/2 z-20 flex max-w-[95vw] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/15 bg-[#0b0510]/85 p-1.5 backdrop-blur-md scrollbar-hide">
-          {WORLD_ZONES.map((zone) => (
-            <button
-              key={zone.id}
-              type="button"
-              onClick={() => void enterZone(zone.id)}
-              className="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold text-white/85 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: zone.accentColor }}
-              />
-              <span>{zone.labelZh}</span>
-              <span className="text-[10px] text-white/45">
-                {zoneGames[zone.id].length}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* ── Unified Lobby Game Stage (3D GPU Paused, Seamless D1 Game Play) ── */}
+      {/* ── Unified Lobby D1 Game Stage (3D GPU Paused, simTime Frozen) ── */}
       {activeZone && activeGame && (
         <div className="fixed inset-0 z-50 flex flex-col bg-[#0b0510] text-white">
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#120919] px-4">
@@ -408,7 +689,7 @@ function WorldLobbyPage() {
                 className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-xs font-bold text-white hover:bg-white/20"
               >
                 <IconArrowLeft className="size-4" />
-                <span>返回城市大厅</span>
+                <span>返回迈阿密街道</span>
               </button>
 
               <span

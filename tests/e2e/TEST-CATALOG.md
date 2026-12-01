@@ -220,3 +220,7 @@ mode across custom and ghost interactive controls.
 | 1 | AI preset buttons show keyboard focus outlines | Open `/ai#image-captioning` in light, dark, and forced-colors modes, move keyboard focus across both inactive and selected preset buttons, and verify a visible non-zero `:focus-visible` outline. |
 | 2 | Login password visibility toggle shows keyboard focus outline | Open `/auth/login` in light, dark, and forced-colors modes, Tab from the password input to the visibility toggle button, and verify a visible non-zero `:focus-visible` outline. |
 | 3 | Mobile menu trigger and close button show keyboard focus outlines | Open `/` at a mobile viewport in light, dark, and forced-colors modes, reach the mobile menu trigger by keyboard, open the menu, verify the close button and restored trigger each show a visible non-zero `:focus-visible` outline. |
+
+## Miami open world
+
+Enter the third-person district, enter and exit a nearby vehicle, use a shop or job marker, and switch back to the harbour overview.

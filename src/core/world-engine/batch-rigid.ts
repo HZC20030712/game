@@ -7,11 +7,11 @@ export function batchRigid(root: THREE.Group, castAll = false) {
   const inverse = root.matrixWorld.clone().invert();
   const buckets = new Map<string, { material: THREE.MeshStandardMaterial; inputs: THREE.Mesh[] }>();
   root.traverse((node) => {
-    if (!(node instanceof THREE.Mesh) || node.isSkinnedMesh || node.isInstancedMesh ||
+    if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || node instanceof THREE.InstancedMesh ||
         node.morphTargetInfluences || node.children.length || node.animations.length) return;
     const mat = node.material;
     if (!(mat instanceof THREE.MeshStandardMaterial) || mat.transparent || !node.visible) return;
-    const json = mat.toJSON({ textures: {}, images: {} }) as unknown as Record<string, unknown>;
+    const json = mat.toJSON() as unknown as Record<string, unknown>;
     for (const field of ['uuid', 'name', 'color', 'metadata', 'userData']) delete json[field];
     const signature = JSON.stringify([json, Object.keys(node.geometry.attributes).filter(a => a !== 'color').sort(),
       node.renderOrder, castAll || node.castShadow, castAll || node.receiveShadow]);
