@@ -136,6 +136,29 @@ class Batch {
     color: THREE.Color
   ) {
     const base = this.pos.length / 3;
+    // Keep the triangle winding consistent with the intended normal so
+    // faces are never back-face culled (callers pass corners in any order).
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    const ez = b[2] - a[2];
+    const fx = c[0] - a[0];
+    const fy = c[1] - a[1];
+    const fz = c[2] - a[2];
+    const gx = ey * fz - ez * fy;
+    const gy = ez * fx - ex * fz;
+    const gz = ex * fy - ey * fx;
+    if (gx * n[0] + gy * n[1] + gz * n[2] < 0) {
+      // Mirror the quad: a d c b
+      const [u0, v0, u1, v1] = uv;
+      this.pos.push(...a, ...d, ...c, ...b);
+      for (let i = 0; i < 4; i++) {
+        this.nrm.push(n[0], n[1], n[2]);
+        this.col.push(color.r, color.g, color.b);
+      }
+      this.uv.push(u0, v0, u0, v1, u1, v1, u1, v0);
+      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      return;
+    }
     this.pos.push(...a, ...b, ...c, ...d);
     for (let i = 0; i < 4; i++) {
       this.nrm.push(n[0], n[1], n[2]);
@@ -164,10 +187,11 @@ class Batch {
     topColor: THREE.Color = color,
     vOffset = 0
   ) {
-    const w = (maxX - minX) / su;
-    const d = (maxZ - minZ) / su;
+    // su/sv = world size of one window bay; the texture holds 8x8 bays
+    const w = (maxX - minX) / (su * TEX_BAYS);
+    const d = (maxZ - minZ) / (su * TEX_BAYS);
     const v0 = vOffset;
-    const v1 = vOffset + (maxY - minY) / sv;
+    const v1 = vOffset + (maxY - minY) / (sv * TEX_BAYS);
     // +Z
     this.quad(
       [minX, minY, maxZ],
@@ -603,7 +627,8 @@ const STYLES: Partial<Record<DistrictId, DistrictStyle>> = {
   },
 };
 
-const BAY_W = 3.4; // horizontal metres per window bay (texture has 8 bays)
+const TEX_BAYS = 8; // facade/glass textures hold 8x8 window bays
+const BAY_W = 3.4; // horizontal world units per window bay
 const BAY_H = 3.1; // floor height
 
 export function generateCity(seed = 1986): CityGenResult {
@@ -1274,11 +1299,11 @@ export function generateCity(seed = 1986): CityGenResult {
               tierTop,
               z1,
               tint,
-              BAY_W,
-              BAY_H,
+              BAY_W * 0.55,
+              BAY_H * 0.55,
               plain,
               ROOF_DARK,
-              (y0 - base) / BAY_H
+              (y0 - base) / (BAY_H * 0.55 * TEX_BAYS)
             );
             y0 = tierTop;
             const sx = (x1 - x0) * 0.14;
@@ -1795,6 +1820,50 @@ export function generateCity(seed = 1986): CityGenResult {
           rand() * (style.gap[1] - style.gap[0]) +
           (placedAny ? 0 : 2);
       }
+    }
+  }
+
+  // Infill pass: fill block interiors behind the frontage so urban districts
+  // read as dense city instead of facades around empty lawns.
+  const INFILL: Partial<Record<DistrictId, number>> = {
+    downtown: 1,
+    midtown: 0.85,
+    beach: 0.6,
+    harbour: 0.6,
+    slums: 1,
+    port: 0.7,
+  };
+  for (let z = WORLD_MIN_Z + 20; z < WORLD_MAX_Z - 20; z += 9) {
+    for (let x = WORLD_MIN_X + 20; x < WORLD_MAX_X - 20; x += 9) {
+      const jx = x + (rand() - 0.5) * 5;
+      const jz = z + (rand() - 0.5) * 5;
+      const district = districtAt(jx, jz);
+      const p = INFILL[district];
+      if (!p || rand() > p) continue;
+      const style = STYLES[district];
+      if (!style) continue;
+      if (occ.get(jx, jz) !== 0) continue;
+      const w = style.lotW[0] + rand() * (style.lotW[1] - style.lotW[0]);
+      const d = style.lotD[0] + rand() * (style.lotD[1] - style.lotD[0]);
+      // Face the nearest road
+      let lx: number = ROAD_X_LINES[0];
+      for (const l of ROAD_X_LINES)
+        if (Math.abs(l - jx) < Math.abs(lx - jx)) lx = l;
+      let lz: number = ROAD_Z_LINES[0];
+      for (const l of ROAD_Z_LINES)
+        if (Math.abs(l - jz) < Math.abs(lz - jz)) lz = l;
+      const front: [number, number] =
+        Math.abs(lx - jx) < Math.abs(lz - jz)
+          ? [Math.sign(lx - jx) || 1, 0]
+          : [0, Math.sign(lz - jz) || 1];
+      placeBuilding(
+        district,
+        jx - w / 2,
+        jz - d / 2,
+        jx + w / 2,
+        jz + d / 2,
+        front
+      );
     }
   }
 

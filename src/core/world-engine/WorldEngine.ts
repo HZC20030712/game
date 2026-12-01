@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -16,6 +17,7 @@ import {
   shoreDistance,
 } from './coastal-water';
 import { TerrainMesh } from './terrain-mesh';
+import { animateTripoRig, createTripoRig, type TripoRig } from './tripo-rig';
 import { buildVenues, type VenueBuild } from './venues';
 import {
   isOnBridgeDeck,
@@ -256,6 +258,8 @@ export class WorldEngine implements WorldEngineAPI {
   private playerGroup: THREE.Group | null = null;
   private customPlayerModel: THREE.Group | null = null;
   private customCompanionDog: THREE.Group | null = null;
+  private playerRig: TripoRig | null = null;
+  private playerGaitBlend = 0;
   private customHeroNpcs: Array<{
     group: THREE.Group;
     baseX: number;
@@ -265,6 +269,7 @@ export class WorldEngine implements WorldEngineAPI {
     dir: 1 | -1;
     speed: number;
     phase: number;
+    rig: TripoRig | null;
   }> = [];
   private playerPos = new THREE.Vector3(
     PLAYER_SPAWN.x,
@@ -592,6 +597,7 @@ export class WorldEngine implements WorldEngineAPI {
     this.customCompanionDog = null;
     for (const npc of this.customHeroNpcs) npc.group.removeFromParent();
     this.customHeroNpcs = [];
+    this.playerRig = null;
     this.waterfront?.dispose();
     this.waterfront = null;
     this.streetTextures?.dispose();
@@ -1190,7 +1196,10 @@ export class WorldEngine implements WorldEngineAPI {
       alignThinAxisToZ = true
     ): THREE.Group => {
       const wrapper = new THREE.Group();
-      const clone = raw.clone(true);
+      // SkeletonUtils rebinds skinned meshes to the cloned bones; a plain
+      // clone() leaves them bound to the original (never-added) skeleton, so
+      // the character rendered at the world origin instead of on the player.
+      const clone = cloneSkinned(raw);
       clone.traverse((node) => {
         if (node instanceof THREE.Mesh) {
           node.castShadow = true;
@@ -1237,6 +1246,7 @@ export class WorldEngine implements WorldEngineAPI {
         const playerModel = normalizeCharacter(civGltf.scene, 1.08, true);
         this.playerGroup.add(playerModel);
         this.customPlayerModel = playerModel;
+        this.playerRig = createTripoRig(playerModel);
       }
 
       // 2) Spawn 3 high-detail Tripo civilian NPCs strolling along Ocean Drive
@@ -1255,7 +1265,9 @@ export class WorldEngine implements WorldEngineAPI {
         npcGroup.position.set(x, 0.08, z);
         npcGroup.rotation.y = dir > 0 ? 0 : Math.PI;
         scene.add(npcGroup);
+        const rig = createTripoRig(npcGroup);
         this.customHeroNpcs.push({
+          rig,
           group: npcGroup,
           baseX: x,
           baseZ: z,
@@ -1743,6 +1755,19 @@ export class WorldEngine implements WorldEngineAPI {
         this.customPlayerModel.rotation.x = sprinting ? 0.08 : 0.03;
       } else {
         this.customPlayerModel.position.y *= Math.max(0, 1 - dt * 10);
+      }
+      if (this.playerRig) {
+        this.playerGaitBlend +=
+          ((isWalking ? 1 : 0) - this.playerGaitBlend) *
+          (1 - Math.exp(-10 * dt));
+        animateTripoRig(
+          this.playerRig,
+          this.simTime * (sprinting ? 13 : 9.5) * 0.5,
+          this.playerGaitBlend,
+          sprinting
+        );
+      }
+      if (!isWalking) {
         this.customPlayerModel.rotation.z *= Math.max(0, 1 - dt * 10);
         this.customPlayerModel.rotation.x *= Math.max(0, 1 - dt * 10);
       }
@@ -1789,6 +1814,9 @@ export class WorldEngine implements WorldEngineAPI {
       npc.group.rotation.y = npc.dir > 0 ? 0 : Math.PI;
       npc.group.position.y =
         0.08 + Math.abs(Math.sin(this.simTime * 8.5 + npc.phase)) * 0.032;
+      if (npc.rig) {
+        animateTripoRig(npc.rig, this.simTime * 4.25 + npc.phase, 1);
+      }
     }
 
     // Check D1 landmark zone proximity

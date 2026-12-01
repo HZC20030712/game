@@ -27,13 +27,15 @@ const C = {
   seabed: new THREE.Color('#c9b48a'),
   wetSand: new THREE.Color('#b69c72'),
   sand: new THREE.Color('#eadbb6'),
-  lawn: new THREE.Color('#5f8f3c'),
-  lawnDry: new THREE.Color('#8a9a4e'),
+  lawn: new THREE.Color('#5d7a3c'),
+  lawnDry: new THREE.Color('#8c8a58'),
+  urban: new THREE.Color('#8c8b88'),
+  urbanDust: new THREE.Color('#9a9286'),
   dirt: new THREE.Color('#8f6e4c'),
   scrub: new THREE.Color('#77744a'),
   rock: new THREE.Color('#7e776f'),
   rockDark: new THREE.Color('#5b5650'),
-  snow: new THREE.Color('#f3f6fb'),
+  snow: new THREE.Color('#e4eeff'),
 };
 
 const tmp = new THREE.Color();
@@ -64,6 +66,17 @@ function biomeColor(
     out.copy(C.dirt).lerp(C.lawnDry, Math.max(0, n * 0.8 + 0.15));
   } else if (district === 'hills' || district === 'island') {
     out.copy(C.lawn).lerp(C.lawnDry, Math.max(0, n * 0.9));
+  } else if (
+    district === 'downtown' ||
+    district === 'midtown' ||
+    district === 'harbour' ||
+    district === 'beach' ||
+    district === 'airfield'
+  ) {
+    // Urban lots: worn concrete & dust with patchy dry grass
+    out.copy(C.urban).lerp(C.urbanDust, 0.5 + n * 0.5);
+    const grass = Math.max(0, fbm(x / 22 - 4.1, z / 22 + 2.7, 2) * 1.6 - 0.25);
+    out.lerp(C.lawnDry, Math.min(0.55, grass));
   } else {
     out.copy(C.lawn).lerp(C.lawnDry, 0.35 + n * 0.5);
   }

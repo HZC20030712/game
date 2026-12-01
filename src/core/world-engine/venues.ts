@@ -285,57 +285,65 @@ function buildRacing(): VenueBuild {
     return [v.cx - L + Math.cos(a) * (R + off), v.cz + Math.sin(a) * (R + off)];
   };
   const N = 160;
+  // Non-indexed strips so each band keeps its own flat colour
   const pos: number[] = [];
   const col: number[] = [];
-  const idx: number[] = [];
   const asphalt = new THREE.Color('#2f2f33');
   const kerbR = new THREE.Color('#d7263d');
   const kerbW = new THREE.Color('#f1f1f1');
-  const rings: Array<[number, THREE.Color | null]> = [
-    [-W / 2 - 1.2, null],
-    [-W / 2, null],
-    [W / 2, null],
-    [W / 2 + 1.2, null],
+  const bands: Array<[number, number, 'kerb' | 'asphalt']> = [
+    [-W / 2 - 1.2, -W / 2, 'kerb'],
+    [-W / 2, W / 2, 'asphalt'],
+    [W / 2, W / 2 + 1.2, 'kerb'],
   ];
-  for (let i = 0; i <= N; i++) {
-    const s = i / N;
-    for (const [off] of rings) {
-      const [x, z] = oval(s, off);
-      pos.push(x, y0 + 0.09, z);
-      col.push(0, 0, 0);
-    }
-  }
-  const stride = rings.length;
   for (let i = 0; i < N; i++) {
-    for (let k = 0; k < stride - 1; k++) {
-      const a = i * stride + k;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      idx.push(a, c, b, b, c, d);
-      const isKerb = k !== 1;
-      const color = isKerb
-        ? Math.floor(i / 2) % 2 === 0
-          ? kerbR
-          : kerbW
-        : asphalt;
-      for (const vi of [a, b, c, d]) {
-        col[vi * 3] = color.r;
-        col[vi * 3 + 1] = color.g;
-        col[vi * 3 + 2] = color.b;
-      }
+    const s0 = i / N;
+    const s1 = (i + 1) / N;
+    for (const [o0, o1, kind] of bands) {
+      const [ax, az] = oval(s0, o0);
+      const [bx, bz] = oval(s0, o1);
+      const [cx, cz] = oval(s1, o0);
+      const [dx, dz] = oval(s1, o1);
+      const y = y0 + 0.09;
+      pos.push(
+        ax,
+        y,
+        az,
+        cx,
+        y,
+        cz,
+        bx,
+        y,
+        bz,
+        bx,
+        y,
+        bz,
+        cx,
+        y,
+        cz,
+        dx,
+        y,
+        dz
+      );
+      const color =
+        kind === 'asphalt'
+          ? asphalt
+          : Math.floor(i / 2) % 2 === 0
+            ? kerbR
+            : kerbW;
+      for (let k = 0; k < 6; k++) col.push(color.r, color.g, color.b);
     }
   }
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   trackGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  trackGeo.setIndex(idx);
   trackGeo.computeVertexNormals();
   const track = new THREE.Mesh(
     trackGeo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.85,
+      side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4,
@@ -923,8 +931,9 @@ function buildSki(): VenueBuild {
   pisteGeo.setIndex(pi);
   pisteGeo.computeVertexNormals();
   const pisteMat = new THREE.MeshStandardMaterial({
-    color: '#f8fbff',
+    color: '#f2f7ff',
     roughness: 0.55,
+    side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4,
