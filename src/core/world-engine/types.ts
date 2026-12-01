@@ -9,6 +9,7 @@ import type {
 import type { TimePhase } from './day-night';
 import type { WorldShop } from './miami-map';
 import type { VehicleGear } from './vehicle-physics';
+import { VENUES } from './world-layout';
 import type { PlayerUpgrades } from './combat-economy';
 
 export type {
@@ -22,7 +23,13 @@ export type {
   WorldShop,
 };
 
-export type ZoneId = 'plaza' | 'beach' | 'racing' | 'forest' | 'airport';
+export type ZoneId =
+  | 'plaza'
+  | 'beach'
+  | 'racing'
+  | 'forest'
+  | 'airport'
+  | 'ski';
 export type QualityTier = 'ultra' | 'balanced' | 'lite';
 export type LightingPreset = 'daylight' | 'golden';
 
@@ -167,55 +174,71 @@ export interface WorldEngineAPI {
   ): () => void;
 }
 
+/** Portal position of a zone = its venue on the open-world map. */
+function venuePos(id: ZoneId): [number, number, number] {
+  const v = VENUES.find((p) => p.id === id);
+  return v ? [v.x, 0, v.z] : [0, 0, 0];
+}
+
 export const WORLD_ZONES: ZoneConfig[] = [
   {
     id: 'plaza',
-    labelEn: 'Biscayne Downtown',
-    labelZh: '比斯坎中央都会',
+    labelEn: 'Solana Crystal Plaza',
+    labelZh: '索拉纳水晶广场',
     subtitleZh: '全站精选 · 热榜直达',
-    position: [-50, 0, -50],
-    labelHeight: 6.2,
-    accentColor: '#ff4288',
-    triggerRadius: 4.0,
-  },
-  {
-    id: 'airport',
-    labelEn: 'Midtown Starport',
-    labelZh: '中城星港双塔',
-    subtitleZh: '动作 · 射击 · 策略',
-    position: [-76, 0, -50],
-    labelHeight: 6.8,
-    accentColor: '#38bdf8',
-    triggerRadius: 4.0,
-  },
-  {
-    id: 'forest',
-    labelEn: 'Palm Grove Park',
-    labelZh: '棕榈生态广场',
-    subtitleZh: '冒险 · RPG · 模拟',
-    position: [-76, 0, -76],
-    labelHeight: 3.4,
-    accentColor: '#10b981',
-    triggerRadius: 4.0,
-  },
-  {
-    id: 'racing',
-    labelEn: 'Ocean Drive Arcade',
-    labelZh: '海洋大道霓虹街机',
-    subtitleZh: '竞速 · 漂移 · 体育',
-    position: [-18.5, 0, -7.5],
-    labelHeight: 2.8,
-    accentColor: '#c42fed',
-    triggerRadius: 4.0,
+    position: venuePos('plaza'),
+    labelHeight: 7.5,
+    accentColor: '#a78bfa',
+    triggerRadius: 4.5,
   },
   {
     id: 'beach',
-    labelEn: 'Sunny Beach Pier',
-    labelZh: '白沙海滨码头',
+    labelEn: 'Old Harbour Pier',
+    labelZh: '老港海滨码头',
     subtitleZh: '休闲 · 解谜 · 治愈',
-    position: [2.2, 0, 8.2],
+    position: venuePos('beach'),
     labelHeight: 2.2,
     accentColor: '#f59e0b',
     triggerRadius: 4.2,
+  },
+  {
+    id: 'racing',
+    labelEn: 'Neon Speedway',
+    labelZh: '霓虹赛车场',
+    subtitleZh: '竞速 · 漂移 · 体育',
+    position: venuePos('racing'),
+    labelHeight: 4,
+    accentColor: '#ec4899',
+    triggerRadius: 4.5,
+  },
+  {
+    id: 'forest',
+    labelEn: 'Pinewood Camp',
+    labelZh: '松林营地',
+    subtitleZh: '冒险 · RPG · 模拟',
+    position: venuePos('forest'),
+    labelHeight: 3.4,
+    accentColor: '#10b981',
+    triggerRadius: 4.5,
+  },
+  {
+    id: 'airport',
+    labelEn: 'Starport Airfield',
+    labelZh: '星港机场',
+    subtitleZh: '动作 · 射击 · 策略',
+    position: venuePos('airport'),
+    labelHeight: 4,
+    accentColor: '#38bdf8',
+    triggerRadius: 4.5,
+  },
+  {
+    id: 'ski',
+    labelEn: 'Sierra Blanca Ski Resort',
+    labelZh: '白岭滑雪场',
+    subtitleZh: '滑雪 · 冰雪 · 极限运动',
+    position: venuePos('ski'),
+    labelHeight: 4,
+    accentColor: '#7dd3fc',
+    triggerRadius: 4.5,
   },
 ];

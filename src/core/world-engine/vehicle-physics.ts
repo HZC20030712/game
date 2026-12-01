@@ -1,3 +1,4 @@
+import { ColliderGrid } from './collider-grid';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -105,6 +106,8 @@ export interface VehicleManagerOptions {
   lanes?: RoadLane[];
   worldBounds?: WorldBounds;
   isDryGround?: (x: number, z: number) => boolean;
+  /** Drivable surface height (terrain + bridge deck). */
+  heightAt?: (x: number, z: number) => number;
   onCollision?: CollisionCallback;
   onPoliceRam?: (intensity: number, policeId: string) => void;
   totalCars?: number;
@@ -283,6 +286,11 @@ const GEAR_DOWNSHIFT_FRAC = [0, 0.0, 0.16, 0.35, 0.55, 0.74];
 const GEAR_TORQUE_MULT = [1.35, 1.52, 1.24, 1.0, 0.82, 0.68];
 
 const KMH_SCALE = 9.5; // 19.5 u/s -> ~185 km/h
+/** Gravity in world units (1 u ≈ 1.75 m). */
+const SLOPE_GRAVITY = 5.6;
+/** Steeper than this (rise/run) is undrivable. */
+const MAX_DRIVE_GRADE = 0.85;
+
 const DEFAULT_WORLD_BOUNDS: WorldBounds = {
   minX: -122,
   maxX: 11,
@@ -334,6 +342,11 @@ interface InternalVehicle {
   prevRearRightZ: number;
   hadSkidPrev: boolean;
   collisionCooldown: number;
+  // Terrain following
+  prevX?: number;
+  prevZ?: number;
+  groundPitch?: number;
+  groundRoll?: number;
   // Traffic / AI state
   laneIndex: number;
   isParked: boolean;
@@ -363,7 +376,9 @@ class SkidMarkPool {
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute(
       'position',
-      new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage)
+      new THREE.BufferAttribute(this.positions, 3).setUsage(
+        THREE.DynamicDrawUsage
+      )
     );
     this.geometry.setAttribute(
       'color',
@@ -389,7 +404,8 @@ class SkidMarkPool {
     x1: number,
     z1: number,
     width: number,
-    intensity: number
+    intensity: number,
+    groundY = 0
   ) {
     const dx = x1 - x0;
     const dz = z1 - z0;
@@ -398,7 +414,7 @@ class SkidMarkPool {
 
     const nx = (-dz / len) * (width * 0.5);
     const nz = (dx / len) * (width * 0.5);
-    const y = 0.028;
+    const y = groundY + 0.028;
 
     const ax = x0 + nx;
     const az = z0 + nz;
@@ -412,13 +428,25 @@ class SkidMarkPool {
     const base = this.cursor * 18;
     const p = this.positions;
     // Tri 1: a, b, c
-    p[base + 0] = ax; p[base + 1] = y; p[base + 2] = az;
-    p[base + 3] = bx; p[base + 4] = y; p[base + 5] = bz;
-    p[base + 6] = cx; p[base + 7] = y; p[base + 8] = cz;
+    p[base + 0] = ax;
+    p[base + 1] = y;
+    p[base + 2] = az;
+    p[base + 3] = bx;
+    p[base + 4] = y;
+    p[base + 5] = bz;
+    p[base + 6] = cx;
+    p[base + 7] = y;
+    p[base + 8] = cz;
     // Tri 2: b, d, c
-    p[base + 9] = bx; p[base + 10] = y; p[base + 11] = bz;
-    p[base + 12] = dx2; p[base + 13] = y; p[base + 14] = dz2;
-    p[base + 15] = cx; p[base + 16] = y; p[base + 17] = cz;
+    p[base + 9] = bx;
+    p[base + 10] = y;
+    p[base + 11] = bz;
+    p[base + 12] = dx2;
+    p[base + 13] = y;
+    p[base + 14] = dz2;
+    p[base + 15] = cx;
+    p[base + 16] = y;
+    p[base + 17] = cz;
 
     // Darker rubber with stronger drift intensity
     const shade = THREE.MathUtils.clamp(0.18 - intensity * 0.13, 0.04, 0.2);
@@ -428,8 +456,10 @@ class SkidMarkPool {
     }
 
     this.cursor = (this.cursor + 1) % this.maxQuads;
-    (this.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    (this.geometry.attributes.position as THREE.BufferAttribute).needsUpdate =
+      true;
+    (this.geometry.attributes.color as THREE.BufferAttribute).needsUpdate =
+      true;
   }
 
   dispose() {
@@ -480,21 +510,75 @@ function buildProceduralCarMesh(
   // Lower chassis wedge
   pushPainted(new THREE.BoxGeometry(w, 0.3, len), colorHex, 0, 0.28, 0);
   // Front hood slope
-  pushPainted(new THREE.BoxGeometry(w * 0.94, 0.12, len * 0.36), colorHex, 0, 0.44, len * 0.25);
+  pushPainted(
+    new THREE.BoxGeometry(w * 0.94, 0.12, len * 0.36),
+    colorHex,
+    0,
+    0.44,
+    len * 0.25
+  );
   // Chrome bumpers
-  pushPainted(new THREE.BoxGeometry(w * 1.03, 0.08, 0.08), '#d4d4d8', 0, 0.2, len * 0.5);
-  pushPainted(new THREE.BoxGeometry(w * 1.03, 0.08, 0.08), '#d4d4d8', 0, 0.2, -len * 0.5);
+  pushPainted(
+    new THREE.BoxGeometry(w * 1.03, 0.08, 0.08),
+    '#d4d4d8',
+    0,
+    0.2,
+    len * 0.5
+  );
+  pushPainted(
+    new THREE.BoxGeometry(w * 1.03, 0.08, 0.08),
+    '#d4d4d8',
+    0,
+    0.2,
+    -len * 0.5
+  );
   // Grille
-  pushPainted(new THREE.BoxGeometry(w * 0.52, 0.1, 0.05), '#1e242b', 0, 0.29, len * 0.5);
+  pushPainted(
+    new THREE.BoxGeometry(w * 0.52, 0.1, 0.05),
+    '#1e242b',
+    0,
+    0.29,
+    len * 0.5
+  );
 
   if (isConvertible) {
     // Raked windshield frame + tan leather seats
-    pushPainted(new THREE.BoxGeometry(w * 0.86, 0.22, 0.06), '#628395', 0, 0.55, 0.22);
-    pushPainted(new THREE.BoxGeometry(w * 0.88, 0.04, 0.07), '#e4e4e7', 0, 0.67, 0.22);
-    pushPainted(new THREE.BoxGeometry(w * 0.78, 0.06, 0.74), '#3d251e', 0, 0.44, -0.14);
+    pushPainted(
+      new THREE.BoxGeometry(w * 0.86, 0.22, 0.06),
+      '#628395',
+      0,
+      0.55,
+      0.22
+    );
+    pushPainted(
+      new THREE.BoxGeometry(w * 0.88, 0.04, 0.07),
+      '#e4e4e7',
+      0,
+      0.67,
+      0.22
+    );
+    pushPainted(
+      new THREE.BoxGeometry(w * 0.78, 0.06, 0.74),
+      '#3d251e',
+      0,
+      0.44,
+      -0.14
+    );
     for (const sx of [-0.21, 0.21]) {
-      pushPainted(new THREE.BoxGeometry(0.28, 0.22, 0.09), '#c68b59', sx, 0.54, -0.36);
-      pushPainted(new THREE.BoxGeometry(0.18, 0.08, 0.08), '#d4a373', sx, 0.68, -0.36);
+      pushPainted(
+        new THREE.BoxGeometry(0.28, 0.22, 0.09),
+        '#c68b59',
+        sx,
+        0.54,
+        -0.36
+      );
+      pushPainted(
+        new THREE.BoxGeometry(0.18, 0.08, 0.08),
+        '#d4a373',
+        sx,
+        0.68,
+        -0.36
+      );
     }
   } else {
     const cabinH = isTall ? 0.42 : 0.28;
@@ -518,7 +602,13 @@ function buildProceduralCarMesh(
     if (isPolice) {
       // White police doors
       for (const sx of [-w * 0.505, w * 0.505]) {
-        pushPainted(new THREE.BoxGeometry(0.02, 0.24, 0.78), '#f1f5f9', sx, 0.3, -0.04);
+        pushPainted(
+          new THREE.BoxGeometry(0.02, 0.24, 0.78),
+          '#f1f5f9',
+          sx,
+          0.3,
+          -0.04
+        );
       }
     }
   }
@@ -526,9 +616,13 @@ function buildProceduralCarMesh(
   // 4 wheels with retro silver rims
   for (const wx of [-w * 0.5, w * 0.5]) {
     for (const wz of [-len * 0.31, len * 0.31]) {
-      const tire = new THREE.CylinderGeometry(0.17, 0.17, 0.11, 12).rotateZ(Math.PI / 2);
+      const tire = new THREE.CylinderGeometry(0.17, 0.17, 0.11, 12).rotateZ(
+        Math.PI / 2
+      );
       pushPainted(tire, '#1f2024', wx, 0.17, wz);
-      const rim = new THREE.CylinderGeometry(0.1, 0.1, 0.02, 10).rotateZ(Math.PI / 2);
+      const rim = new THREE.CylinderGeometry(0.1, 0.1, 0.02, 10).rotateZ(
+        Math.PI / 2
+      );
       pushPainted(rim, '#cbd5e1', wx * 1.1, 0.17, wz);
     }
   }
@@ -578,8 +672,7 @@ function buildCustomPbrGlbCar(
 
   const alignedBox = new THREE.Box3().setFromObject(clone);
   const alignedSize = alignedBox.getSize(new THREE.Vector3());
-  const scaleFactor =
-    alignedSize.z > 1e-4 ? targetLength / alignedSize.z : 1;
+  const scaleFactor = alignedSize.z > 1e-4 ? targetLength / alignedSize.z : 1;
   clone.scale.multiplyScalar(scaleFactor);
   clone.updateMatrixWorld(true);
 
@@ -639,7 +732,11 @@ function buildTintedGlbCar(
     if (isWindow) {
       mat.roughness = 0.14;
       mat.metalness = 0.72;
-    } else if (!isWheelOrTire && !isLight && (hsl.s > 0.14 || name.includes('body') || name.includes('paint'))) {
+    } else if (
+      !isWheelOrTire &&
+      !isLight &&
+      (hsl.s > 0.14 || name.includes('body') || name.includes('paint'))
+    ) {
       if (isPolice) {
         // Dark interceptor body with crisp contrast
         mat.color.copy(name.includes('roof') ? policeWhite : targetColor);
@@ -703,9 +800,12 @@ function circleVsAABB(
   const top = cz - box.minZ;
   const bottom = box.maxZ - cz;
   const m = Math.min(left, right, top, bottom);
-  if (m === left) return { dx: -(left + radius), dz: 0, nx: -1, nz: 0, pen: left + radius };
-  if (m === right) return { dx: right + radius, dz: 0, nx: 1, nz: 0, pen: right + radius };
-  if (m === top) return { dx: 0, dz: -(top + radius), nx: 0, nz: -1, pen: top + radius };
+  if (m === left)
+    return { dx: -(left + radius), dz: 0, nx: -1, nz: 0, pen: left + radius };
+  if (m === right)
+    return { dx: right + radius, dz: 0, nx: 1, nz: 0, pen: right + radius };
+  if (m === top)
+    return { dx: 0, dz: -(top + radius), nx: 0, nz: -1, pen: top + radius };
   return { dx: 0, dz: bottom + radius, nx: 0, nz: 1, pen: bottom + radius };
 }
 
@@ -732,9 +832,11 @@ export class VehicleManager {
   private readonly tmpMat = new THREE.Matrix4();
 
   private colliders: CityCollider[];
+  private grid: ColliderGrid;
   private lanes: RoadLane[];
   private worldBounds: WorldBounds;
   private isDryGround?: (x: number, z: number) => boolean;
+  private heightAt?: (x: number, z: number) => number;
   private onCollision?: CollisionCallback;
   private onPoliceRam?: (intensity: number, policeId: string) => void;
 
@@ -748,11 +850,16 @@ export class VehicleManager {
   private readonly policeCount: number;
   private readonly heroSpawnHint: { x: number; z: number };
 
-  constructor(private readonly scene: THREE.Scene, opts: VehicleManagerOptions = {}) {
+  constructor(
+    private readonly scene: THREE.Scene,
+    opts: VehicleManagerOptions = {}
+  ) {
     this.colliders = opts.colliders ?? [];
+    this.grid = new ColliderGrid(this.colliders);
     this.lanes = opts.lanes ?? [];
     this.worldBounds = opts.worldBounds ?? DEFAULT_WORLD_BOUNDS;
     this.isDryGround = opts.isDryGround;
+    this.heightAt = opts.heightAt;
     this.onCollision = opts.onCollision;
     this.onPoliceRam = opts.onPoliceRam;
     this.totalCars = clamp(opts.totalCars ?? 16, 8, 22);
@@ -799,6 +906,7 @@ export class VehicleManager {
 
   setColliders(colliders: CityCollider[]) {
     this.colliders = colliders;
+    this.grid = new ColliderGrid(colliders);
   }
 
   setLanes(lanes: RoadLane[]) {
@@ -823,7 +931,7 @@ export class VehicleManager {
     // Archetype mix: 4 police cruisers + 12 diverse 80s Miami cars = 16 total
     const nonPoliceArchetypes: VehicleArchetype[] = [
       'convertible', // Hero car 0 (parked near spawn!)
-      'sports',      // Hero car 1
+      'sports', // Hero car 1
       'sports',
       'taxi',
       'sedan',
@@ -862,7 +970,10 @@ export class VehicleManager {
       if (laneCount > 0) {
         if (i === 0) {
           // Place hero Ocean Spider convertible on the closest lane to spawn, parked and ready!
-          laneIndex = this.findNearestLaneIndex(this.heroSpawnHint.x, this.heroSpawnHint.z);
+          laneIndex = this.findNearestLaneIndex(
+            this.heroSpawnHint.x,
+            this.heroSpawnHint.z
+          );
           const lane = this.lanes[laneIndex];
           const t = clamp(
             lane.axis === 'x' ? this.heroSpawnHint.x : this.heroSpawnHint.z,
@@ -908,7 +1019,9 @@ export class VehicleManager {
       let laneIndex = -1;
 
       if (laneCount > 0) {
-        laneIndex = (p * Math.max(1, Math.floor(laneCount / this.policeCount)) + 1) % laneCount;
+        laneIndex =
+          (p * Math.max(1, Math.floor(laneCount / this.policeCount)) + 1) %
+          laneCount;
         const lane = this.lanes[laneIndex];
         const frac = 0.25 + ((p * 0.23) % 0.55);
         const coord = THREE.MathUtils.lerp(lane.min + 4, lane.max - 4, frac);
@@ -1072,7 +1185,12 @@ export class VehicleManager {
         if (spec.glbFile.startsWith('custom/')) {
           return buildCustomPbrGlbCar(template, spec.scale);
         }
-        return buildTintedGlbCar(template, spec.scale, colorHex, archetype === 'police');
+        return buildTintedGlbCar(
+          template,
+          spec.scale,
+          colorHex,
+          archetype === 'police'
+        );
       }
     }
     return buildProceduralCarMesh(colorHex, archetype);
@@ -1106,12 +1224,20 @@ export class VehicleManager {
     if (count === 0) return;
 
     const headGeo = new THREE.BoxGeometry(0.13, 0.055, 0.03);
-    this.headlightMesh = new THREE.InstancedMesh(headGeo, this.headlightMat, count);
+    this.headlightMesh = new THREE.InstancedMesh(
+      headGeo,
+      this.headlightMat,
+      count
+    );
     this.headlightMesh.frustumCulled = false;
     this.root.add(this.headlightMesh);
 
     const brakeGeo = new THREE.BoxGeometry(0.15, 0.055, 0.03);
-    this.brakelightMesh = new THREE.InstancedMesh(brakeGeo, this.brakelightMat, count);
+    this.brakelightMesh = new THREE.InstancedMesh(
+      brakeGeo,
+      this.brakelightMat,
+      count
+    );
     this.brakelightMesh.frustumCulled = false;
     this.root.add(this.brakelightMesh);
   }
@@ -1139,7 +1265,9 @@ export class VehicleManager {
     return best ? best.state : null;
   }
 
-  enterVehicle(carId: string): { state: VehicleState; wasOccupied: boolean } | null {
+  enterVehicle(
+    carId: string
+  ): { state: VehicleState; wasOccupied: boolean } | null {
     const target = this.vehicleById.get(carId);
     if (!target) return null;
 
@@ -1175,10 +1303,22 @@ export class VehicleManager {
 
     // Try driver-side (left), then passenger-side (right), then behind car
     const candidates = [
-      { x: active.state.x + leftX * (active.spec.halfWidth + 0.9), z: active.state.z + leftZ * (active.spec.halfWidth + 0.9) },
-      { x: active.state.x - leftX * (active.spec.halfWidth + 0.9), z: active.state.z - leftZ * (active.spec.halfWidth + 0.9) },
-      { x: active.state.x - fwdX * (active.spec.halfLength + 1.0), z: active.state.z - fwdZ * (active.spec.halfLength + 1.0) },
-      { x: active.state.x + fwdX * (active.spec.halfLength + 1.0), z: active.state.z + fwdZ * (active.spec.halfLength + 1.0) },
+      {
+        x: active.state.x + leftX * (active.spec.halfWidth + 0.9),
+        z: active.state.z + leftZ * (active.spec.halfWidth + 0.9),
+      },
+      {
+        x: active.state.x - leftX * (active.spec.halfWidth + 0.9),
+        z: active.state.z - leftZ * (active.spec.halfWidth + 0.9),
+      },
+      {
+        x: active.state.x - fwdX * (active.spec.halfLength + 1.0),
+        z: active.state.z - fwdZ * (active.spec.halfLength + 1.0),
+      },
+      {
+        x: active.state.x + fwdX * (active.spec.halfLength + 1.0),
+        z: active.state.z + fwdZ * (active.spec.halfLength + 1.0),
+      },
     ];
 
     for (const c of candidates) {
@@ -1195,15 +1335,20 @@ export class VehicleManager {
     };
   }
 
-  resprayActiveCar(colorHex?: string): { colorHex: string; health: number } | null {
+  resprayActiveCar(
+    colorHex?: string
+  ): { colorHex: string; health: number } | null {
     if (!this.activeVehicleId) return null;
     const active = this.vehicleById.get(this.activeVehicleId);
     if (!active) return null;
 
     let nextColor = colorHex;
     if (!nextColor) {
-      const choices = MIAMI_CAR_COLORS.filter((c) => c !== active.state.colorHex);
-      nextColor = choices[Math.floor(Math.random() * choices.length)] ?? '#22e5d6';
+      const choices = MIAMI_CAR_COLORS.filter(
+        (c) => c !== active.state.colorHex
+      );
+      nextColor =
+        choices[Math.floor(Math.random() * choices.length)] ?? '#22e5d6';
     }
 
     active.state.colorHex = nextColor;
@@ -1212,7 +1357,11 @@ export class VehicleManager {
     // Rebuild visual with fresh paint color & batchRigid
     this.disposeGroup(active.visualGroup);
     active.bodyGroup.remove(active.visualGroup);
-    active.visualGroup = this.buildVehicleVisual(active.archetype, active.spec, nextColor);
+    active.visualGroup = this.buildVehicleVisual(
+      active.archetype,
+      active.spec,
+      nextColor
+    );
     active.bounds = this.measureVisualBounds(active.visualGroup, active.spec);
     active.bodyGroup.add(active.visualGroup);
 
@@ -1280,7 +1429,8 @@ export class VehicleManager {
 
     // 1) Step individual vehicle dynamics
     for (const v of this.vehicles) {
-      if (v.collisionCooldown > 0) v.collisionCooldown = Math.max(0, v.collisionCooldown - dt);
+      if (v.collisionCooldown > 0)
+        v.collisionCooldown = Math.max(0, v.collisionCooldown - dt);
 
       let controls: VehicleControls;
       if (v.state.isPlayerControlled) {
@@ -1344,7 +1494,8 @@ export class VehicleManager {
       driftBoost;
 
     const yawResponse = handbrake ? 7.0 : 9.5;
-    s.angularVelocity += (targetYawRate - s.angularVelocity) * clamp(dt * yawResponse, 0, 1);
+    s.angularVelocity +=
+      (targetYawRate - s.angularVelocity) * clamp(dt * yawResponse, 0, 1);
     s.heading = normalizeAngle(s.heading + s.angularVelocity * dt);
 
     // Project world velocity onto the NEW chassis heading (creates real slip angle & sideways momentum!)
@@ -1364,7 +1515,10 @@ export class VehicleManager {
     const speedRatio = clamp(Math.abs(forwardSpeed) / spec.topSpeed, 0, 1.2);
     let gear = s.gear;
 
-    if (forwardSpeed < -0.35 || (forwardSpeed <= 0.45 && brake > 0.12 && throttle < 0.05)) {
+    if (
+      forwardSpeed < -0.35 ||
+      (forwardSpeed <= 0.45 && brake > 0.12 && throttle < 0.05)
+    ) {
       gear = 'R';
     } else {
       if (gear === 'R') gear = 1;
@@ -1401,8 +1555,13 @@ export class VehicleManager {
       }
     } else {
       if (throttle > 0.05) {
-        const speedFalloff = clamp(1 - (forwardSpeed / spec.topSpeed) * 0.72, 0.15, 1.0);
-        driveAccel += spec.engineAccel * torqueMult * shiftCut * speedFalloff * throttle;
+        const speedFalloff = clamp(
+          1 - (forwardSpeed / spec.topSpeed) * 0.72,
+          0.15,
+          1.0
+        );
+        driveAccel +=
+          spec.engineAccel * torqueMult * shiftCut * speedFalloff * throttle;
       }
       if (brake > 0.05 && forwardSpeed > 0.15) {
         driveAccel -= spec.brakeDecel * brake;
@@ -1418,8 +1577,17 @@ export class VehicleManager {
       isBraking = true;
     }
 
+    // Gravity along the slope: cars crawl uphill and run away downhill
+    if (this.heightAt) {
+      const hf = this.heightAt(s.x + fwdX * 1.2, s.z + fwdZ * 1.2);
+      const hb = this.heightAt(s.x - fwdX * 1.2, s.z - fwdZ * 1.2);
+      const grade = clamp((hf - hb) / 2.4, -1.2, 1.2);
+      driveAccel -= SLOPE_GRAVITY * grade;
+    }
+
     // Rolling resistance + quadratic aerodynamic drag
-    const drag = -forwardSpeed * 0.28 - forwardSpeed * Math.abs(forwardSpeed) * 0.014;
+    const drag =
+      -forwardSpeed * 0.28 - forwardSpeed * Math.abs(forwardSpeed) * 0.014;
     forwardSpeed += (driveAccel + drag) * dt;
 
     // Stop creep at very low speed when no input
@@ -1433,7 +1601,11 @@ export class VehicleManager {
     const grip = handbrake
       ? Math.min(spec.driftGrip * 0.72, 1.75)
       : oversteerSlip
-        ? THREE.MathUtils.lerp(spec.baseGrip, spec.driftGrip * 1.25, clamp((absLat - 1.8) / 3.0, 0, 1))
+        ? THREE.MathUtils.lerp(
+            spec.baseGrip,
+            spec.driftGrip * 1.25,
+            clamp((absLat - 1.8) / 3.0, 0, 1)
+          )
         : spec.baseGrip;
 
     // Lateral damping (exponential decay is unconditionally stable at any dt)
@@ -1445,6 +1617,8 @@ export class VehicleManager {
     s.vz = fwdZ * forwardSpeed + leftZ * lateralSpeed;
 
     // Integrate position
+    v.prevX = s.x;
+    v.prevZ = s.z;
     s.x += s.vx * dt;
     s.z += s.vz * dt;
 
@@ -1468,11 +1642,25 @@ export class VehicleManager {
     s.handbrake = handbrake;
 
     // Drift intensity (0..1)
-    const slipAngle = Math.atan2(Math.abs(lateralSpeed), Math.max(Math.abs(forwardSpeed), 0.7));
-    const hbBonus = handbrake && newSpeed > 2.2 ? (Math.abs(s.angularVelocity) > 0.25 ? 0.38 : 0.18) : 0;
+    const slipAngle = Math.atan2(
+      Math.abs(lateralSpeed),
+      Math.max(Math.abs(forwardSpeed), 0.7)
+    );
+    const hbBonus =
+      handbrake && newSpeed > 2.2
+        ? Math.abs(s.angularVelocity) > 0.25
+          ? 0.38
+          : 0.18
+        : 0;
     const rawDrift =
       newSpeed > 2.0
-        ? clamp((Math.abs(lateralSpeed) - 0.55) / 2.7 + hbBonus + (slipAngle > 0.22 ? 0.24 : 0), 0, 1)
+        ? clamp(
+            (Math.abs(lateralSpeed) - 0.55) / 2.7 +
+              hbBonus +
+              (slipAngle > 0.22 ? 0.24 : 0),
+            0,
+            1
+          )
         : 0;
     s.driftIntensity += (rawDrift - s.driftIntensity) * clamp(dt * 11, 0, 1);
     s.isDrifting = s.driftIntensity > 0.25 && newSpeed > 2.0;
@@ -1481,7 +1669,11 @@ export class VehicleManager {
     const lowFrac = gear === 'R' ? 0 : GEAR_DOWNSHIFT_FRAC[gear];
     const highFrac = gear === 'R' ? 0.38 : GEAR_UPSHIFT_FRAC[gear];
     const gearSpan = Math.max(0.12, highFrac - lowFrac);
-    const inGearT = clamp((Math.abs(forwardSpeed) / spec.topSpeed - lowFrac) / gearSpan, 0, 1);
+    const inGearT = clamp(
+      (Math.abs(forwardSpeed) / spec.topSpeed - lowFrac) / gearSpan,
+      0,
+      1
+    );
     let targetRpm = 850 + inGearT * 5950 + throttle * 450;
     if (v.shiftTimer > 0) targetRpm *= 0.72;
     targetRpm = clamp(targetRpm, 800, 7200);
@@ -1521,7 +1713,7 @@ export class VehicleManager {
     // Front, center, rear circles along oriented car body
     const offsets = [offset, -offset, 0];
 
-    for (const box of this.colliders) {
+    for (const box of [...this.grid.near(s.x, s.z, spec.halfLength + 1)]) {
       // Quick broadphase AABB reject
       const margin = spec.halfLength + 0.6;
       if (
@@ -1559,8 +1751,8 @@ export class VehicleManager {
 
           // Off-center corner hit induces realistic spin
           if (off !== 0) {
-            const cross = (sinH * off) * hit.nz - (cosH * off) * hit.nx;
-            s.angularVelocity += clamp(cross * (-vn) * 0.14, -2.5, 2.5);
+            const cross = sinH * off * hit.nz - cosH * off * hit.nx;
+            s.angularVelocity += clamp(cross * -vn * 0.14, -2.5, 2.5);
           }
 
           const impactSpeed = -vn;
@@ -1602,17 +1794,24 @@ export class VehicleManager {
       bouncedBound = true;
     }
 
-    if (!bouncedBound && this.isDryGround && !this.isDryGround(s.x, s.z)) {
-      // Gently push back toward dry land center if approaching beach shoreline
-      const cx = (b.minX + b.maxX) * 0.5;
-      const cz = (b.minZ + b.maxZ) * 0.5;
-      const dx = cx - s.x;
-      const dz = cz - s.z;
-      const len = Math.hypot(dx, dz) || 1;
-      s.x += (dx / len) * 0.6;
-      s.z += (dz / len) * 0.6;
-      s.vx *= -0.25;
-      s.vz *= -0.25;
+    // Shoreline & cliffs act like a soft wall: undo the step and bounce back
+    if (!bouncedBound && v.prevX !== undefined && v.prevZ !== undefined) {
+      const wet = this.isDryGround ? !this.isDryGround(s.x, s.z) : false;
+      let cliff = false;
+      if (!wet && this.heightAt) {
+        const run = Math.hypot(s.x - v.prevX, s.z - v.prevZ);
+        if (run > 1e-4) {
+          const rise =
+            this.heightAt(s.x, s.z) - this.heightAt(v.prevX, v.prevZ);
+          cliff = rise / run > MAX_DRIVE_GRADE;
+        }
+      }
+      if (wet || cliff) {
+        s.x = v.prevX;
+        s.z = v.prevZ;
+        s.vx *= -0.25;
+        s.vz *= -0.25;
+      }
     }
 
     s.position.x = s.x;
@@ -1673,7 +1872,10 @@ export class VehicleManager {
           if (b.isParked && Math.abs(velAlongNormal) > 2.0) b.isParked = false;
 
           const impactSpeed = -velAlongNormal;
-          if (impactSpeed > 1.4 && (a.collisionCooldown <= 0 || b.collisionCooldown <= 0)) {
+          if (
+            impactSpeed > 1.4 &&
+            (a.collisionCooldown <= 0 || b.collisionCooldown <= 0)
+          ) {
             const intensity = clamp((impactSpeed - 1.4) / 12.0, 0.06, 1.0);
             sa.health = Math.max(5, sa.health - intensity * 12);
             sb.health = Math.max(5, sb.health - intensity * 12);
@@ -1734,11 +1936,19 @@ export class VehicleManager {
     let targetX: number;
     let targetZ: number;
     if (activeLane.axis === 'x') {
-      targetX = clamp(s.x + activeLane.dir * lookAhead, activeLane.min, activeLane.max);
+      targetX = clamp(
+        s.x + activeLane.dir * lookAhead,
+        activeLane.min,
+        activeLane.max
+      );
       targetZ = activeLane.laneCoord;
     } else {
       targetX = activeLane.laneCoord;
-      targetZ = clamp(s.z + activeLane.dir * lookAhead, activeLane.min, activeLane.max);
+      targetZ = clamp(
+        s.z + activeLane.dir * lookAhead,
+        activeLane.min,
+        activeLane.max
+      );
     }
 
     // Stuck recovery
@@ -1850,14 +2060,21 @@ export class VehicleManager {
     return bestIdx;
   }
 
-  private findSafeSpawn(x: number, z: number, heading: number): { x: number; z: number } {
+  private findSafeSpawn(
+    x: number,
+    z: number,
+    heading: number
+  ): { x: number; z: number } {
     let sx = clamp(x, this.worldBounds.minX + 2, this.worldBounds.maxX - 2);
     let sz = clamp(z, this.worldBounds.minZ + 2, this.worldBounds.maxZ - 2);
     const fwdX = Math.sin(heading);
     const fwdZ = Math.cos(heading);
 
     for (let attempt = 0; attempt < 6; attempt++) {
-      if (!this.isPointBlocked(sx, sz, 1.15) && !this.isNearOtherVehicle(sx, sz, 2.8)) {
+      if (
+        !this.isPointBlocked(sx, sz, 1.15) &&
+        !this.isNearOtherVehicle(sx, sz, 2.8)
+      ) {
         return { x: sx, z: sz };
       }
       sx += fwdX * 3.2;
@@ -1867,7 +2084,7 @@ export class VehicleManager {
   }
 
   private isPointBlocked(x: number, z: number, radius: number): boolean {
-    for (const box of this.colliders) {
+    for (const box of this.grid.near(x, z, radius + 0.5)) {
       if (circleVsAABB(x, z, radius, box)) return true;
     }
     return false;
@@ -1895,8 +2112,33 @@ export class VehicleManager {
       const v = this.vehicles[i];
       const s = v.state;
 
+      if (this.heightAt) {
+        const hx = Math.sin(s.heading);
+        const hz = Math.cos(s.heading);
+        const L = v.spec.halfLength * 0.9;
+        const W = v.spec.halfWidth * 0.95;
+        const hF = this.heightAt(s.x + hx * L, s.z + hz * L);
+        const hB = this.heightAt(s.x - hx * L, s.z - hz * L);
+        const hL = this.heightAt(s.x + hz * W, s.z - hx * W);
+        const hR = this.heightAt(s.x - hz * W, s.z + hx * W);
+        const targetPitch = -Math.atan2(hF - hB, 2 * L);
+        const targetRoll = Math.atan2(hL - hR, 2 * W);
+        const k = clamp(_dt * 14, 0, 1);
+        v.groundPitch =
+          (v.groundPitch ?? targetPitch) +
+          (targetPitch - (v.groundPitch ?? targetPitch)) * k;
+        v.groundRoll =
+          (v.groundRoll ?? targetRoll) +
+          (targetRoll - (v.groundRoll ?? targetRoll)) * k;
+        s.y = Math.max((hF + hB) * 0.5, (hL + hR) * 0.5);
+      }
       v.root.position.set(s.x, s.y, s.z);
-      v.root.rotation.y = s.heading;
+      v.root.rotation.set(
+        v.groundPitch ?? 0,
+        s.heading,
+        v.groundRoll ?? 0,
+        'YXZ'
+      );
       v.bodyGroup.rotation.x = s.pitch;
       v.bodyGroup.rotation.z = s.roll;
       v.root.updateMatrixWorld(true);
@@ -1921,7 +2163,11 @@ export class VehicleManager {
       const frontZ = b.maxZ + 0.008;
       const rearZ = b.minZ - 0.008;
 
-      v.bodyGroup.matrixWorld.decompose(this.tmpVec, this.tmpQuat, this.tmpScale);
+      v.bodyGroup.matrixWorld.decompose(
+        this.tmpVec,
+        this.tmpQuat,
+        this.tmpScale
+      );
 
       if (this.headlightMesh) {
         for (let side = 0; side < 2; side++) {
@@ -1936,7 +2182,11 @@ export class VehicleManager {
       }
 
       if (this.brakelightMesh) {
-        const brakeScale = s.isBraking ? 1.12 : this.nightFactor > 0.2 ? 0.72 : 0.001;
+        const brakeScale = s.isBraking
+          ? 1.12
+          : this.nightFactor > 0.2
+            ? 0.72
+            : 0.001;
         for (let side = 0; side < 2; side++) {
           const sign = side === 0 ? -1 : 1;
           this.tmpVec
@@ -1962,8 +2212,24 @@ export class VehicleManager {
 
       if (s.driftIntensity > 0.25 && s.speed > 2.0) {
         if (v.hadSkidPrev) {
-          this.skidPool.addSegment(v.prevRearLeftX, v.prevRearLeftZ, rlX, rlZ, 0.14, s.driftIntensity);
-          this.skidPool.addSegment(v.prevRearRightX, v.prevRearRightZ, rrX, rrZ, 0.14, s.driftIntensity);
+          this.skidPool.addSegment(
+            v.prevRearLeftX,
+            v.prevRearLeftZ,
+            rlX,
+            rlZ,
+            0.14,
+            s.driftIntensity,
+            s.y
+          );
+          this.skidPool.addSegment(
+            v.prevRearRightX,
+            v.prevRearRightZ,
+            rrX,
+            rrZ,
+            0.14,
+            s.driftIntensity,
+            s.y
+          );
         }
         v.hadSkidPrev = true;
       } else {
@@ -1975,8 +2241,10 @@ export class VehicleManager {
       v.prevRearRightZ = rrZ;
     }
 
-    if (this.headlightMesh) this.headlightMesh.instanceMatrix.needsUpdate = true;
-    if (this.brakelightMesh) this.brakelightMesh.instanceMatrix.needsUpdate = true;
+    if (this.headlightMesh)
+      this.headlightMesh.instanceMatrix.needsUpdate = true;
+    if (this.brakelightMesh)
+      this.brakelightMesh.instanceMatrix.needsUpdate = true;
   }
 
   // -------------------------------------------------------------------------
@@ -1987,7 +2255,9 @@ export class VehicleManager {
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry?.dispose();
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const mats = Array.isArray(obj.material)
+          ? obj.material
+          : [obj.material];
         mats.forEach((m) => m?.dispose?.());
       }
     });

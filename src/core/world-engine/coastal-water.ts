@@ -2,153 +2,113 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { QualityTier } from './types';
 import normalUrl from './water-normal.webp?url';
+import {
+  coastSdf,
+  groundHeight,
+  heightFieldInfo,
+  isDryLand,
+  SEA_LEVEL,
+  surfaceHeight,
+} from './world-layout';
 
-export const SEA_LEVEL = -0.32;
-// 4x+ area expansion (~136x136 dry Miami island) keeping the SE harbour pier aligned at x~+11, z~+11.
-export const LAND_SIZE = 144;
-export const LAND_CENTER = -57.5;
-const OLD_LAND_SIZE = 34;
+export { SEA_LEVEL };
 
-const ISLAND_CX = -56.0;
-const ISLAND_CZ = -56.0;
-const ISLAND_HX = 63.0;
-const ISLAND_HZ = 62.5;
-const ISLAND_RADIUS = 4.5;
-
-// Signed distance in world units. Negative values are on the island.
+/** Signed distance to the coastline in world units (negative on land). */
 export function shoreDistance(x: number, z: number): number {
-  const qx =
-    Math.abs(
-      x -
-        ISLAND_CX +
-        0.85 * Math.sin(0.16 * z) +
-        0.42 * Math.cos(0.31 * z)
-    ) - ISLAND_HX;
-  const qz =
-    Math.abs(
-      z -
-        ISLAND_CZ +
-        0.88 * Math.cos(0.17 * x) -
-        0.44 * Math.sin(0.29 * x)
-    ) - ISLAND_HZ;
-  return (
-    Math.hypot(Math.max(0, qx), Math.max(0, qz)) +
-    Math.min(Math.max(qx, qz), 0) -
-    ISLAND_RADIUS
-  );
+  return coastSdf(x, z);
 }
 
+/** Ground / sea-floor height (legacy name kept for callers). */
 export function seabedHeight(x: number, z: number): number {
-  return THREE.MathUtils.clamp(SEA_LEVEL - shoreDistance(x, z) * 0.36, -46, 0);
+  return surfaceHeight(x, z);
 }
 
+/** Walkable / drivable land (includes the bridge deck). */
 export function isDryGround(x: number, z: number): boolean {
-  return shoreDistance(x, z) < -0.8;
-}
-
-export function buildCoastalLand(ctx: CanvasRenderingContext2D): THREE.PlaneGeometry {
-  // Bake the white-gold Miami Beach sand and darker tidal strip into the terrain texture.
-  // Retain the SE harbour's texel-to-world registration as land expands west and north.
-  const old = document.createElement('canvas');
-  old.width = ctx.canvas.width;
-  old.height = ctx.canvas.height;
-  old.getContext('2d')!.drawImage(ctx.canvas, 0, 0);
-
-  // Base warm sun-baked coastal limestone/sand substrate
-  ctx.fillStyle = '#ddd0b8';
-  ctx.fillRect(0, 0, old.width, old.height);
-
-  const inset = (LAND_SIZE - OLD_LAND_SIZE) / LAND_SIZE;
-  ctx.drawImage(
-    old,
-    old.width * inset,
-    old.height * inset,
-    old.width * (1 - inset),
-    old.height * (1 - inset)
-  );
-
-  const mask = document.createElement('canvas');
-  mask.width = mask.height = 512;
-  const paint = mask.getContext('2d')!;
-  const pixels = paint.createImageData(mask.width, mask.height);
-
-  for (let j = 0; j < mask.height; j++) {
-    for (let i = 0; i < mask.width; i++) {
-      const x = LAND_CENTER + ((i + 0.5) / mask.width - 0.5) * LAND_SIZE;
-      const z = LAND_CENTER + ((j + 0.5) / mask.height - 0.5) * LAND_SIZE;
-      const d = shoreDistance(x, z);
-
-      // Wide sunlit Miami Beach sand strip along the east coast, south-west coast, and outer rim
-      const eastBeach = THREE.MathUtils.smoothstep(x, 4.8, 7.6);
-      const southBeach =
-        x < -10.0 ? THREE.MathUtils.smoothstep(z, 2.2, 5.2) : THREE.MathUtils.smoothstep(z, 5.5, 7.4);
-      const westBeach = THREE.MathUtils.smoothstep(-x, 113.0, 116.5);
-      const northBeach = THREE.MathUtils.smoothstep(-z, 113.0, 116.5);
-      const beachBand = Math.max(eastBeach, southBeach, westBeach, northBeach);
-
-      const wet = THREE.MathUtils.smoothstep(d, -1.1, 0.35);
-      const grain = 4 * Math.sin(i * 19.7 + j * 71.3);
-      const index = (j * mask.width + i) * 4;
-
-      // Bright tropical white-gold Miami sand fading into wet tidal sand
-      pixels.data[index] = Math.min(255, Math.max(0, 242 - 58 * wet + grain));
-      pixels.data[index + 1] = Math.min(255, Math.max(0, 228 - 54 * wet + grain));
-      pixels.data[index + 2] = Math.min(255, Math.max(0, 194 - 45 * wet + grain));
-      pixels.data[index + 3] =
-        255 * Math.max(beachBand, THREE.MathUtils.smoothstep(d, -3.5, -1.4));
-    }
-  }
-  paint.putImageData(pixels, 0, 0);
-  ctx.drawImage(mask, 0, 0, ctx.canvas.width, ctx.canvas.height);
-
-  const geometry = new THREE.PlaneGeometry(LAND_SIZE, LAND_SIZE, 144, 144);
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(LAND_CENTER, 0, LAND_CENTER);
-  const pos = geometry.attributes.position;
-  const half = LAND_SIZE / 2;
-  for (let i = 0; i < pos.count; i++) {
-    const extend = (v: number) =>
-      v + Math.sign(v) * 680 * Math.max(0, (Math.abs(v) - (half - 2.5)) / 2.5) ** 3;
-    const x = LAND_CENTER + extend(pos.getX(i) - LAND_CENTER);
-    const z = LAND_CENTER + extend(pos.getZ(i) - LAND_CENTER);
-    pos.setXYZ(i, x, seabedHeight(x, z), z);
-  }
-  geometry.computeVertexNormals();
-  return geometry;
+  return isDryLand(x, z);
 }
 
 // (wave vector x, z, angular speed, amplitude). Positive time advances inland.
 const SWELL = new THREE.Vector4(0.49, 1.04, 1.24, 0.14);
 const CROSS_SWELL = new THREE.Vector4(-1.21, 0.86, 1.53, 0.061);
-const SEGMENTS: Record<QualityTier, number> = { lite: 64, balanced: 108, ultra: 152 };
+const SEGMENTS: Record<QualityTier, number> = {
+  lite: 96,
+  balanced: 160,
+  ultra: 224,
+};
+/** Half-extent of the near (linear) part of the camera-following grid. */
+const NEAR_HALF = 96;
 
-function waterGeometry(quality: QualityTier): THREE.PlaneGeometry {
+function waterGeometry(quality: QualityTier): {
+  geometry: THREE.PlaneGeometry;
+  step: number;
+} {
   const segments = SEGMENTS[quality];
   const geometry = new THREE.PlaneGeometry(2, 2, segments, segments);
   geometry.rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
-  const shore = new Float32Array(pos.count);
-  // Concentrate vertices around the entire 136x136 island shoreline & harbour, then stretch to horizon.
+  // Dense, uniform core around the camera; quadratic stretch to the horizon.
   const expand = (v: number) =>
-    v * 112 + Math.sign(v) * 680 * Math.max(0, (Math.abs(v) - 0.74) / 0.26) ** 2;
+    v * NEAR_HALF +
+    Math.sign(v) * 3200 * Math.max(0, (Math.abs(v) - 0.6) / 0.4) ** 2.4;
   for (let i = 0; i < pos.count; i++) {
-    const x = expand(pos.getX(i)) + ISLAND_CX;
-    const z = expand(pos.getZ(i)) + ISLAND_CZ;
-    pos.setXYZ(i, x, SEA_LEVEL, z);
-    shore[i] = shoreDistance(x, z);
+    pos.setXYZ(i, expand(pos.getX(i)), 0, expand(pos.getZ(i)));
   }
-  geometry.setAttribute('shore', new THREE.BufferAttribute(shore, 1));
-  return geometry;
+  return { geometry, step: (2 * NEAR_HALF) / segments };
 }
 
-const vertexShader = `
+function heightTexture(): {
+  tex: THREE.DataTexture;
+  origin: THREE.Vector2;
+  size: THREE.Vector2;
+} {
+  const hf = heightFieldInfo();
+  const half = new Uint16Array(hf.data.length);
+  for (let i = 0; i < hf.data.length; i++) {
+    half[i] = THREE.DataUtils.toHalfFloat(hf.data[i]);
+  }
+  const tex = new THREE.DataTexture(
+    half,
+    hf.width,
+    hf.height,
+    THREE.RedFormat,
+    THREE.HalfFloatType
+  );
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return {
+    tex,
+    origin: new THREE.Vector2(hf.minX, hf.minZ),
+    size: new THREE.Vector2(
+      (hf.width - 1) * hf.cell,
+      (hf.height - 1) * hf.cell
+    ),
+  };
+}
+
+const groundChunk = /* glsl */ `
+  uniform sampler2D uGround;
+  uniform vec2 uGroundOrigin, uGroundSize;
+  float groundAt(vec2 p) {
+    vec2 uv = (p - uGroundOrigin) / uGroundSize;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -46.0;
+    // texel-centre correction for the (w-1)-cell grid
+    vec2 texSize = vec2(textureSize(uGround, 0));
+    uv = (uv * (texSize - 1.0) + 0.5) / texSize;
+    return texture2D(uGround, uv).r;
+  }
+`;
+
+const vertexShader = /* glsl */ `
   uniform float uTime;
   uniform vec4 swell, crossSwell;
-  attribute float shore;
+  uniform vec2 uOffset;
+  ${groundChunk}
   varying vec3 world;
   varying vec2 slope;
-  varying float coast;
-  // Return height and analytic x/z slopes of the same bent wave front.
+  varying float vGround;
   vec3 wave(vec2 p, vec4 w) {
     vec2 bend = vec2(-w.y, w.x) * 0.32;
     float across = dot(p, bend);
@@ -156,28 +116,33 @@ const vertexShader = `
     return vec3(sin(phase), cos(phase) * (w.xy + 0.82 * cos(across) * bend)) * w.w;
   }
   void main() {
-    vec3 motion = wave(position.xz, swell);
+    vec2 p = position.xz + uOffset;
+    float g = groundAt(p);
+    float depth = (${SEA_LEVEL.toFixed(2)}) - g;
+    vec3 motion = wave(p, swell);
     #if WATER_DETAIL > 0
-      motion += wave(position.xz, crossSwell);
+      motion += wave(p, crossSwell);
     #endif
-    // Fade waves cleanly beyond the expanded island's dense mesh band before outer horizon stretch.
-    vec2 local = abs(position.xz - vec2(${ISLAND_CX.toFixed(1)}, ${ISLAND_CZ.toFixed(1)}));
-    motion *= 1.0 - smoothstep(82.0, 128.0, max(local.x, local.y));
-    world = position + vec3(0.0, motion.x, 0.0);
+    // Bigger swell offshore, calm in the swash zone, fade where the grid is sparse
+    motion *= mix(0.55, 1.9, smoothstep(2.0, 26.0, depth));
+    motion *= smoothstep(-0.2, 0.9, depth);
+    motion *= 1.0 - smoothstep(0.62, 0.95, max(abs(position.x), abs(position.z)) / ${(NEAR_HALF * 1.6).toFixed(1)});
+    world = vec3(p.x, ${SEA_LEVEL.toFixed(2)} + motion.x, p.y);
     slope = motion.yz;
-    coast = shore;
+    vGround = g;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }
 `;
 
-const fragmentShader = `
+const fragmentShader = /* glsl */ `
   uniform float uTime;
   uniform vec3 deepColor, shallowColor, horizonColor, sunColor, sunDirection;
   uniform sampler2D ripples;
   uniform float textureReady;
+  ${groundChunk}
   varying vec3 world;
   varying vec2 slope;
-  varying float coast;
+  varying float vGround;
   uniform sampler2D uReflectTex, uRefractTex;
   uniform mat4 reflectMatrix, refractMatrix;
   const float IOR = 1.333;
@@ -208,9 +173,10 @@ const fragmentShader = `
   void main() {
     vec3 viewDir = normalize(cameraPosition - world);
     float range = distance(cameraPosition, world);
+    float ground = groundAt(world.xz);
+    float depth = max(0.0, world.y - ground);
     vec2 tilt = -slope;
-    vec2 local = abs(world.xz - vec2(${ISLAND_CX.toFixed(1)}, ${ISLAND_CZ.toFixed(1)}));
-    float offshore = smoothstep(70.0, 118.0, max(local.x, local.y));
+    float offshore = smoothstep(3.0, 14.0, depth);
     float longSwell = dot(world.xz, vec2(0.16, 0.29)) + 0.54 * uTime
                     + 1.2 * sin(dot(world.xz, vec2(0.08, -0.05)));
     float resolved = (1.0-smoothstep(0.35,2.8,fwidth(longSwell))) * (1.0-smoothstep(65.0,360.0,range));
@@ -225,9 +191,7 @@ const fragmentShader = `
       tilt += ripple * 0.24 * textureReady * (1.0 - 0.80 * smoothstep(32.0, 110.0, range));
     #endif
     vec3 n = normalize(vec3(tilt.x, 1.0, tilt.y));
-    float depth = max(0.0, min(46.0, coast*0.36) + world.y - (${SEA_LEVEL}));
     vec3 V=viewDir, L=normalize(sunDirection), H=normalize(V+L);
-    // Tropical turquoise absorption/scattering tuned for Miami Biscayne Bay
     vec3 sigA=vec3(0.58,0.14,0.09), sigS=vec3(0.014,0.036,0.042);
     float nv=clamp(dot(n,V),0.0001,1.0);
     vec3 Tv=refract(-V,n,1.0/IOR);
@@ -237,7 +201,7 @@ const fragmentShader = `
     vec2 bedUv=bedClip.xy/max(bedClip.w,0.001)*0.5+0.5;
     vec3 bed=texture2D(uRefractTex,clamp(bedUv,0.002,0.998)).rgb;
     float softLight=1.0+0.06*(fbm(world.xz*1.2+uTime*0.09)-0.5)*exp(-depth);
-    vec3 shallowMix=mix(shallowColor, deepColor, smoothstep(0.4, 5.5, depth));
+    vec3 shallowMix=mix(shallowColor, deepColor, smoothstep(0.4, 9.0, depth));
     vec3 scatter=shallowMix*(1.0-Tview);
     vec3 transmission=bed*Tview*softLight+scatter;
     vec4 mirror=reflectMatrix*vec4(world,1.0);
@@ -255,15 +219,18 @@ const fragmentShader = `
     vec3 water=mix(transmission,reflection,clamp(fresnelDielectric(nv,IOR),0.02,0.88));
     water+=sunColor*(0.92*glint/(1.0+glint));
     water+=vec3(0.006,0.072,0.052)*smoothstep(0.04,0.19,world.y-(${SEA_LEVEL}))*pow(max(dot(-V,L),0.0),3.0);
-    if(depth<0.75) {
-      float tide=0.5+0.5*sin(uTime*0.95+3.0*fbm(world.xz*0.52));
-      float flecks=fbm(world.xz*5.0+vec2(0.17,-0.08)*uTime);
-      float foam=smoothstep(0.56,0.80,flecks)*tide*(1.0-smoothstep(0.12,0.75,depth));
-      water=mix(water,mix(horizonColor,vec3(0.75),0.68),foam*0.48);
+    // Breaking surf: foam lines rolling toward the beach
+    if (depth < 3.2) {
+      float rollIn = sin(depth * 3.4 + uTime * 1.9 + fbm(world.xz * 0.11) * 5.0);
+      float crest = smoothstep(0.72, 0.97, rollIn) * smoothstep(3.2, 0.9, depth);
+      float flecks = fbm(world.xz * 3.1 + vec2(0.17, -0.08) * uTime);
+      float swash = smoothstep(0.55, 0.0, depth) * (0.5 + 0.5 * sin(uTime * 0.95 + 3.0 * fbm(world.xz * 0.52)));
+      float foam = clamp(crest * (0.55 + 0.6 * flecks) + swash * smoothstep(0.45, 0.8, flecks), 0.0, 1.0);
+      water = mix(water, vec3(0.93, 0.96, 0.97), foam * 0.85);
     }
     water=mix(bed,water,smoothstep(0.0,0.14,depth));
     vec3 haze=horizonColor+0.045*sunColor*pow(max(dot(-V,L),0.0),22.0);
-    water=mix(water,haze,smoothstep(420.0,650.0,range));
+    water=mix(water,haze,smoothstep(700.0,1500.0,range));
     if(!gl_FrontFacing) {
       float c=clamp(dot(-n,V),0.0,1.0);
       vec3 ray=refract(-V,-n,IOR);
@@ -293,8 +260,10 @@ export class CoastalWater {
   private readonly refraction = new THREE.WebGLRenderTarget(1, 1);
   private readonly size = new THREE.Vector2();
   private readonly inversePlane = new THREE.Matrix4();
+  private readonly ground = heightTexture();
   private frame = 0;
   private quality: QualityTier;
+  private gridStep = 1;
   private texture: THREE.Texture | null = null;
   private disposed = false;
   private readonly material = new THREE.ShaderMaterial({
@@ -307,6 +276,10 @@ export class CoastalWater {
       reflectMatrix: { value: new THREE.Matrix4() },
       refractMatrix: { value: new THREE.Matrix4() },
       uTime: { value: 0 },
+      uOffset: { value: new THREE.Vector2() },
+      uGround: { value: this.ground.tex },
+      uGroundOrigin: { value: this.ground.origin },
+      uGroundSize: { value: this.ground.size },
       swell: { value: SWELL },
       crossSwell: { value: CROSS_SWELL },
       sunDirection: { value: new THREE.Vector3(0.5, 0.7, 0.5).normalize() },
@@ -326,7 +299,12 @@ export class CoastalWater {
     this.mirror.position.y = SEA_LEVEL;
     this.mirror.updateMatrixWorld();
     this.inversePlane.copy(this.mirror.matrixWorld).invert();
-    this.mesh = new THREE.Mesh(waterGeometry(quality), this.material);
+    const { geometry, step } = waterGeometry(quality);
+    this.gridStep = step;
+    this.mesh = new THREE.Mesh(geometry, this.material);
+    // Vertices are offset in the shader, so CPU bounds are meaningless
+    this.mesh.frustumCulled = false;
+    this.mesh.name = 'ocean';
     this.configureDetail();
   }
 
@@ -334,7 +312,9 @@ export class CoastalWater {
     if (quality === this.quality) return;
     this.quality = quality;
     this.mesh.geometry.dispose();
-    this.mesh.geometry = waterGeometry(quality);
+    const { geometry, step } = waterGeometry(quality);
+    this.mesh.geometry = geometry;
+    this.gridStep = step;
     this.configureDetail();
   }
 
@@ -357,6 +337,15 @@ export class CoastalWater {
       this.material.uniforms.ripples.value = tex;
       this.material.uniforms.textureReady.value = 1;
     });
+  }
+
+  /** Keep the dense part of the grid under the camera (snapped: no swimming). */
+  follow(focus: THREE.Vector3) {
+    const s = this.gridStep;
+    this.material.uniforms.uOffset.value.set(
+      Math.round(focus.x / s) * s,
+      Math.round(focus.z / s) * s
+    );
   }
 
   setLighting(sun: THREE.DirectionalLight, golden: boolean) {
@@ -383,13 +372,20 @@ export class CoastalWater {
     u.deepColor.value.copy(deepColor);
   }
 
-  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-    const interval = this.quality === 'lite' ? 3 : this.quality === 'balanced' ? 2 : 1;
+  capture(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera
+  ) {
+    this.follow(camera.position);
+    const interval =
+      this.quality === 'lite' ? 3 : this.quality === 'balanced' ? 2 : 1;
     if (this.frame++ % interval) return;
     renderer.getDrawingBufferSize(this.size);
     const scale = Math.min(
       0.5,
-      { lite: 256, balanced: 480, ultra: 896 }[this.quality] / Math.max(this.size.x, this.size.y)
+      { lite: 256, balanced: 480, ultra: 896 }[this.quality] /
+        Math.max(this.size.x, this.size.y)
     );
     const w = Math.max(1, Math.round(this.size.x * scale));
     const h = Math.max(1, Math.round(this.size.y * scale));
@@ -435,6 +431,11 @@ export class CoastalWater {
     this.material.uniforms.uTime.value = time;
   }
 
+  /** Is the point open water deep enough to float a hull? */
+  isWater(x: number, z: number, minDepth = 0.6): boolean {
+    return groundHeight(x, z) < SEA_LEVEL - minDepth;
+  }
+
   floatBoat(mesh: THREE.Object3D, time: number) {
     const { x, z } = mesh.position;
     let height = SEA_LEVEL;
@@ -466,6 +467,7 @@ export class CoastalWater {
     this.mirror.dispose();
     this.refraction.dispose();
     this.mesh.geometry.dispose();
+    this.ground.tex.dispose();
     this.texture?.dispose();
     this.material.dispose();
   }

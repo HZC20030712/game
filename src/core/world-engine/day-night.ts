@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 
-export type TimePhase = 'dawn' | 'morning' | 'noon' | 'sunset' | 'dusk' | 'night';
+export type TimePhase =
+  | 'dawn'
+  | 'morning'
+  | 'noon'
+  | 'sunset'
+  | 'dusk'
+  | 'night';
 
 export interface DayNightOceanTarget {
   setTimeLighting?: (
@@ -23,6 +29,8 @@ export interface DayNightTargets {
   neonMaterials?: THREE.MeshStandardMaterial[];
   streetLights?: THREE.MeshStandardMaterial[];
   onNightFactor?: (night: number) => void;
+  /** World point the sun orbits/aims at (usually the player) */
+  focus?: THREE.Vector3;
 }
 
 export interface DayNightState {
@@ -31,6 +39,8 @@ export interface DayNightState {
   phase: TimePhase;
   nightFactor: number;
   sunsetFactor: number;
+  /** Grade-pass exposure for this time of day */
+  exposure: number;
 }
 
 interface LightingKeyframe {
@@ -44,6 +54,10 @@ interface LightingKeyframe {
   hemiGround: THREE.Color;
   hemiIntensity: number;
   ambientIntensity: number;
+  /** scene.environmentIntensity (RoomEnvironment IBL) */
+  envIntensity: number;
+  /** Linear exposure applied by the grade pass */
+  exposure: number;
   fogColor: THREE.Color;
   fogNear: number;
   fogFar: number;
@@ -53,178 +67,218 @@ interface LightingKeyframe {
   sunsetFactor: number;
 }
 
+// Vice City–style grading targets. Fill light (hemi/ambient/IBL) is kept
+// deliberately low so the sun reads as the key light and shadows stay deep;
+// overall brightness is restored in the grade pass via `exposure`.
+type KeyframeSpec = Omit<
+  LightingKeyframe,
+  | 'zenith'
+  | 'midSky'
+  | 'horizon'
+  | 'sunColor'
+  | 'hemiSky'
+  | 'hemiGround'
+  | 'fogColor'
+  | 'shallowWater'
+  | 'deepWater'
+> & {
+  zenith: string;
+  midSky: string;
+  horizon: string;
+  sunColor: string;
+  hemiSky: string;
+  hemiGround: string;
+  fogColor: string;
+  shallowWater: string;
+  deepWater: string;
+};
+
+function keyframe(k: KeyframeSpec): LightingKeyframe {
+  return {
+    ...k,
+    zenith: new THREE.Color(k.zenith),
+    midSky: new THREE.Color(k.midSky),
+    horizon: new THREE.Color(k.horizon),
+    sunColor: new THREE.Color(k.sunColor),
+    hemiSky: new THREE.Color(k.hemiSky),
+    hemiGround: new THREE.Color(k.hemiGround),
+    fogColor: new THREE.Color(k.fogColor),
+    shallowWater: new THREE.Color(k.shallowWater),
+    deepWater: new THREE.Color(k.deepWater),
+  };
+}
+
+const NIGHT_KEYFRAME: Omit<KeyframeSpec, 'hour'> = {
+  zenith: '#04071a',
+  midSky: '#0c1131',
+  horizon: '#2a1645',
+  sunColor: '#7f95e8',
+  sunIntensity: 0.32,
+  hemiSky: '#2f3a78',
+  hemiGround: '#100c1c',
+  hemiIntensity: 0.34,
+  ambientIntensity: 0.03,
+  envIntensity: 0.03,
+  exposure: 1.82,
+  fogColor: '#17132e',
+  fogNear: 40,
+  fogFar: 270,
+  shallowWater: '#12445c',
+  deepWater: '#051526',
+  nightFactor: 1.0,
+  sunsetFactor: 0.0,
+};
+
 const KEYFRAMES: LightingKeyframe[] = [
-  {
-    hour: 0.0,
-    zenith: new THREE.Color('#060b1f'),
-    midSky: new THREE.Color('#101738'),
-    horizon: new THREE.Color('#231842'),
-    sunColor: new THREE.Color('#8ea8ff'),
-    sunIntensity: 0.42,
-    hemiSky: new THREE.Color('#2e3866'),
-    hemiGround: new THREE.Color('#141224'),
-    hemiIntensity: 0.55,
-    ambientIntensity: 0.32,
-    fogColor: new THREE.Color('#161430'),
-    fogNear: 95,
-    fogFar: 320,
-    shallowWater: new THREE.Color('#12445c'),
-    deepWater: new THREE.Color('#051526'),
-    nightFactor: 1.0,
-    sunsetFactor: 0.0,
-  },
-  {
+  keyframe({ hour: 0.0, ...NIGHT_KEYFRAME }),
+  keyframe({
     hour: 5.5,
-    zenith: new THREE.Color('#141c44'),
-    midSky: new THREE.Color('#3c2d5e'),
-    horizon: new THREE.Color('#9c4c6b'),
-    sunColor: new THREE.Color('#ff9d78'),
-    sunIntensity: 0.72,
-    hemiSky: new THREE.Color('#6a588a'),
-    hemiGround: new THREE.Color('#2c2436'),
-    hemiIntensity: 0.65,
-    ambientIntensity: 0.35,
-    fogColor: new THREE.Color('#6c4260'),
-    fogNear: 100,
-    fogFar: 340,
-    shallowWater: new THREE.Color('#2c6a7a'),
-    deepWater: new THREE.Color('#0a2438'),
+    zenith: '#141c44',
+    midSky: '#3c2d5e',
+    horizon: '#c0607a',
+    sunColor: '#ff9d78',
+    sunIntensity: 0.9,
+    hemiSky: '#6a588a',
+    hemiGround: '#2c2436',
+    hemiIntensity: 0.38,
+    ambientIntensity: 0.03,
+    envIntensity: 0.05,
+    exposure: 1.63,
+    fogColor: '#7a4a66',
+    fogNear: 45,
+    fogFar: 290,
+    shallowWater: '#2c6a7a',
+    deepWater: '#0a2438',
     nightFactor: 0.65,
     sunsetFactor: 0.55,
-  },
-  {
+  }),
+  keyframe({
     hour: 6.75,
-    zenith: new THREE.Color('#2f64a8'),
-    midSky: new THREE.Color('#8699c9'),
-    horizon: new THREE.Color('#ff997a'),
-    sunColor: new THREE.Color('#ffc48f'),
-    sunIntensity: 1.55,
-    hemiSky: new THREE.Color('#a8c7eb'),
-    hemiGround: new THREE.Color('#705a4d'),
-    hemiIntensity: 0.9,
-    ambientIntensity: 0.42,
-    fogColor: new THREE.Color('#f0b69b'),
-    fogNear: 120,
-    fogFar: 420,
-    shallowWater: new THREE.Color('#42b8b3'),
-    deepWater: new THREE.Color('#0c3b52'),
+    zenith: '#2a5aa0',
+    midSky: '#7f8fc4',
+    horizon: '#ffa078',
+    sunColor: '#ffc08a',
+    sunIntensity: 2.3,
+    hemiSky: '#9fb8de',
+    hemiGround: '#6a5244',
+    hemiIntensity: 0.42,
+    ambientIntensity: 0.02,
+    envIntensity: 0.08,
+    exposure: 1.4,
+    fogColor: '#e8b096',
+    fogNear: 55,
+    fogFar: 340,
+    shallowWater: '#42b8b3',
+    deepWater: '#0c3b52',
     nightFactor: 0.15,
     sunsetFactor: 0.7,
-  },
-  {
+  }),
+  keyframe({
     hour: 10.5,
-    zenith: new THREE.Color('#2284d6'),
-    midSky: new THREE.Color('#5fb8eb'),
-    horizon: new THREE.Color('#b6eaf7'),
-    sunColor: new THREE.Color('#fff5e2'),
-    sunIntensity: 2.35,
-    hemiSky: new THREE.Color('#a8e2ff'),
-    hemiGround: new THREE.Color('#8c7b65'),
-    hemiIntensity: 1.15,
-    ambientIntensity: 0.5,
-    fogColor: new THREE.Color('#bfeaf5'),
-    fogNear: 145,
-    fogFar: 480,
-    shallowWater: new THREE.Color('#26d6c9'),
-    deepWater: new THREE.Color('#074359'),
+    zenith: '#0c58b4',
+    midSky: '#3a8fd6',
+    horizon: '#b8d8e4',
+    sunColor: '#fff0d6',
+    sunIntensity: 3.2,
+    hemiSky: '#8cc4f0',
+    hemiGround: '#7a6650',
+    hemiIntensity: 0.72,
+    ambientIntensity: 0.0,
+    envIntensity: 0.16,
+    exposure: 1.35,
+    fogColor: '#b4d2de',
+    fogNear: 70,
+    fogFar: 430,
+    shallowWater: '#26d6c9',
+    deepWater: '#074359',
     nightFactor: 0.0,
     sunsetFactor: 0.0,
-  },
-  {
+  }),
+  keyframe({
     hour: 14.0,
-    zenith: new THREE.Color('#1975cc'),
-    midSky: new THREE.Color('#57b3eb'),
-    horizon: new THREE.Color('#bcecf8'),
-    sunColor: new THREE.Color('#fff9ed'),
-    sunIntensity: 2.45,
-    hemiSky: new THREE.Color('#b0e6ff'),
-    hemiGround: new THREE.Color('#8f7e68'),
-    hemiIntensity: 1.2,
-    ambientIntensity: 0.52,
-    fogColor: new THREE.Color('#c4eef8'),
-    fogNear: 150,
-    fogFar: 500,
-    shallowWater: new THREE.Color('#22dccd'),
-    deepWater: new THREE.Color('#064057'),
+    zenith: '#0a55b0',
+    midSky: '#388dd6',
+    horizon: '#c0dce8',
+    sunColor: '#fff2dc',
+    sunIntensity: 3.3,
+    hemiSky: '#90c8f2',
+    hemiGround: '#7d6852',
+    hemiIntensity: 0.72,
+    ambientIntensity: 0.0,
+    envIntensity: 0.16,
+    exposure: 1.35,
+    fogColor: '#bad6e0',
+    fogNear: 75,
+    fogFar: 440,
+    shallowWater: '#22dccd',
+    deepWater: '#064057',
     nightFactor: 0.0,
     sunsetFactor: 0.0,
-  },
-  {
+  }),
+  keyframe({
     hour: 17.5,
-    zenith: new THREE.Color('#355fa3'),
-    midSky: new THREE.Color('#bd7b8c'),
-    horizon: new THREE.Color('#ff9663'),
-    sunColor: new THREE.Color('#ffad6b'),
-    sunIntensity: 1.75,
-    hemiSky: new THREE.Color('#f0a698'),
-    hemiGround: new THREE.Color('#6b4d47'),
-    hemiIntensity: 0.92,
-    ambientIntensity: 0.44,
-    fogColor: new THREE.Color('#eb9e7c'),
-    fogNear: 115,
-    fogFar: 400,
-    shallowWater: new THREE.Color('#4eb5ab'),
-    deepWater: new THREE.Color('#0f384a'),
+    zenith: '#2e5a9e',
+    midSky: '#b0788a',
+    horizon: '#ff9a5c',
+    sunColor: '#ffaa60',
+    sunIntensity: 2.7,
+    hemiSky: '#e8a294',
+    hemiGround: '#5e4038',
+    hemiIntensity: 0.55,
+    ambientIntensity: 0.02,
+    envIntensity: 0.11,
+    exposure: 1.38,
+    fogColor: '#e09a74',
+    fogNear: 50,
+    fogFar: 350,
+    shallowWater: '#4eb5ab',
+    deepWater: '#0f384a',
     nightFactor: 0.18,
     sunsetFactor: 0.85,
-  },
-  {
+  }),
+  keyframe({
     hour: 18.5,
-    zenith: new THREE.Color('#262259'),
-    midSky: new THREE.Color('#8a3875'),
-    horizon: new THREE.Color('#ff577f'),
-    sunColor: new THREE.Color('#ff6e54'),
-    sunIntensity: 1.15,
-    hemiSky: new THREE.Color('#cf6992'),
-    hemiGround: new THREE.Color('#3c243d'),
-    hemiIntensity: 0.78,
-    ambientIntensity: 0.38,
-    fogColor: new THREE.Color('#a64a72'),
-    fogNear: 100,
-    fogFar: 350,
-    shallowWater: new THREE.Color('#3f7b8c'),
-    deepWater: new THREE.Color('#0d223b'),
+    zenith: '#221e55',
+    midSky: '#85306f',
+    horizon: '#ff5a78',
+    sunColor: '#ff6a4e',
+    sunIntensity: 1.6,
+    hemiSky: '#c46890',
+    hemiGround: '#34203a',
+    hemiIntensity: 0.4,
+    ambientIntensity: 0.03,
+    envIntensity: 0.06,
+    exposure: 1.49,
+    fogColor: '#9c4670',
+    fogNear: 45,
+    fogFar: 310,
+    shallowWater: '#3f7b8c',
+    deepWater: '#0d223b',
     nightFactor: 0.58,
     sunsetFactor: 1.0,
-  },
-  {
+  }),
+  keyframe({
     hour: 20.0,
-    zenith: new THREE.Color('#0f1436'),
-    midSky: new THREE.Color('#2c1c4f'),
-    horizon: new THREE.Color('#5c275c'),
-    sunColor: new THREE.Color('#9c8cff'),
-    sunIntensity: 0.52,
-    hemiSky: new THREE.Color('#473b75'),
-    hemiGround: new THREE.Color('#1c152e'),
-    hemiIntensity: 0.62,
-    ambientIntensity: 0.34,
-    fogColor: new THREE.Color('#261a40'),
-    fogNear: 95,
-    fogFar: 325,
-    shallowWater: new THREE.Color('#184c66'),
-    deepWater: new THREE.Color('#06172b'),
+    zenith: '#0b1032',
+    midSky: '#2a1a4d',
+    horizon: '#5a2658',
+    sunColor: '#8f82f0',
+    sunIntensity: 0.42,
+    hemiSky: '#3c3470',
+    hemiGround: '#16102a',
+    hemiIntensity: 0.35,
+    ambientIntensity: 0.03,
+    envIntensity: 0.04,
+    exposure: 1.72,
+    fogColor: '#221636',
+    fogNear: 40,
+    fogFar: 280,
+    shallowWater: '#184c66',
+    deepWater: '#06172b',
     nightFactor: 0.92,
     sunsetFactor: 0.25,
-  },
-  {
-    hour: 24.0,
-    zenith: new THREE.Color('#060b1f'),
-    midSky: new THREE.Color('#101738'),
-    horizon: new THREE.Color('#231842'),
-    sunColor: new THREE.Color('#8ea8ff'),
-    sunIntensity: 0.42,
-    hemiSky: new THREE.Color('#2e3866'),
-    hemiGround: new THREE.Color('#141224'),
-    hemiIntensity: 0.55,
-    ambientIntensity: 0.32,
-    fogColor: new THREE.Color('#161430'),
-    fogNear: 95,
-    fogFar: 320,
-    shallowWater: new THREE.Color('#12445c'),
-    deepWater: new THREE.Color('#051526'),
-    nightFactor: 1.0,
-    sunsetFactor: 0.0,
-  },
+  }),
+  keyframe({ hour: 24.0, ...NIGHT_KEYFRAME }),
 ];
 
 const SKY_VERTEX_SHADER = `
@@ -282,7 +336,10 @@ const PRESET_HOURS = [10.5, 18.25, 22.5, 6.5] as const;
 export class DayNightCycle {
   private timeOfDay: number;
   private hoursPerSecond: number;
-  private skyDome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> | null = null;
+  private skyDome: THREE.Mesh<
+    THREE.SphereGeometry,
+    THREE.ShaderMaterial
+  > | null = null;
 
   private readonly tmpZenith = new THREE.Color();
   private readonly tmpMid = new THREE.Color();
@@ -346,6 +403,7 @@ export class DayNightCycle {
       phase: this.getPhase(hour),
       nightFactor: THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, t),
       sunsetFactor: THREE.MathUtils.lerp(a.sunsetFactor, b.sunsetFactor, t),
+      exposure: THREE.MathUtils.lerp(a.exposure, b.exposure, t),
     };
   }
 
@@ -416,7 +474,11 @@ export class DayNightCycle {
     const { a, b, t } = this.sampleKeyframes(hour);
 
     const nightFactor = THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, t);
-    const sunsetFactor = THREE.MathUtils.lerp(a.sunsetFactor, b.sunsetFactor, t);
+    const sunsetFactor = THREE.MathUtils.lerp(
+      a.sunsetFactor,
+      b.sunsetFactor,
+      t
+    );
 
     this.tmpZenith.lerpColors(a.zenith, b.zenith, t);
     this.tmpMid.lerpColors(a.midSky, b.midSky, t);
@@ -435,28 +497,55 @@ export class DayNightCycle {
     const orbitRadius = 115;
 
     if (!isNightArc) {
-      const elev = Math.max(0.14, Math.sin(solarAngle));
+      // Low-slung Miami sun: peaks around 45° so shadows stay long and the
+      // key light rakes across facades instead of flattening them from above.
+      const elev = 0.14 + 0.42 * Math.max(0, Math.sin(solarAngle));
       const azim = Math.cos(solarAngle);
-      this.tmpSunDir.set(azim * 0.85, elev, 0.36).normalize();
+      this.tmpSunDir.set(azim * 0.85, elev, 0.55).normalize();
     } else {
       // Gentle moonlight angle from SE so night shadows stay readable & cinematic
-      const nightProgress = hour >= 19.25 ? (hour - 19.25) / 10.5 : (hour + 4.75) / 10.5;
+      const nightProgress =
+        hour >= 19.25 ? (hour - 19.25) / 10.5 : (hour + 4.75) / 10.5;
       const moonAngle = nightProgress * Math.PI;
-      this.tmpSunDir.set(Math.cos(moonAngle) * 0.6, Math.max(0.35, Math.sin(moonAngle) * 0.8), 0.45).normalize();
+      this.tmpSunDir
+        .set(
+          Math.cos(moonAngle) * 0.6,
+          Math.max(0.35, Math.sin(moonAngle) * 0.8),
+          0.45
+        )
+        .normalize();
     }
 
-    // Center sun light around the expanded island midpoint (-50, 0, -45)
+    // Orbit around the focus point (player) so the light direction stays
+    // constant while walking; fall back to the island midpoint.
+    const fx = targets.focus?.x ?? -50;
+    const fz = targets.focus?.z ?? -45;
     targets.sunLight.position.set(
-      -50 + this.tmpSunDir.x * orbitRadius,
+      fx + this.tmpSunDir.x * orbitRadius,
       this.tmpSunDir.y * orbitRadius,
-      -45 + this.tmpSunDir.z * orbitRadius
+      fz + this.tmpSunDir.z * orbitRadius
+    );
+    targets.sunLight.target.position.set(fx, 0, fz);
+    targets.sunLight.target.updateMatrixWorld();
+    targets.scene.environmentIntensity = THREE.MathUtils.lerp(
+      a.envIntensity,
+      b.envIntensity,
+      t
     );
     targets.sunLight.color.copy(this.tmpSunColor);
-    targets.sunLight.intensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+    targets.sunLight.intensity = THREE.MathUtils.lerp(
+      a.sunIntensity,
+      b.sunIntensity,
+      t
+    );
 
     targets.hemiLight.color.copy(this.tmpHemiSky);
     targets.hemiLight.groundColor.copy(this.tmpHemiGround);
-    targets.hemiLight.intensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
+    targets.hemiLight.intensity = THREE.MathUtils.lerp(
+      a.hemiIntensity,
+      b.hemiIntensity,
+      t
+    );
 
     if (targets.ambientLight) {
       targets.ambientLight.intensity = THREE.MathUtils.lerp(
@@ -482,7 +571,10 @@ export class DayNightCycle {
 
     // Sky dome shader uniforms
     const skyMat = targets.skyMaterial ?? this.skyDome?.material;
-    if (skyMat instanceof THREE.ShaderMaterial && skyMat.uniforms.uZenithColor) {
+    if (
+      skyMat instanceof THREE.ShaderMaterial &&
+      skyMat.uniforms.uZenithColor
+    ) {
       skyMat.uniforms.uZenithColor.value.copy(this.tmpZenith);
       skyMat.uniforms.uMidColor.value.copy(this.tmpMid);
       skyMat.uniforms.uHorizonColor.value.copy(this.tmpHorizon);
@@ -535,6 +627,7 @@ export class DayNightCycle {
       phase: this.getPhase(hour),
       nightFactor,
       sunsetFactor,
+      exposure: THREE.MathUtils.lerp(a.exposure, b.exposure, t),
     };
     return this.lastState;
   }

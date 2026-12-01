@@ -34,6 +34,7 @@ function mapGamesToZones(games: CatalogGame[]): Record<ZoneId, CatalogGame[]> {
     racing: [],
     forest: [],
     airport: [],
+    ski: [],
   };
 
   const sorted = [...games].sort(
@@ -44,7 +45,10 @@ function mapGamesToZones(games: CatalogGame[]): Record<ZoneId, CatalogGame[]> {
 
   for (const game of sorted) {
     const g = game.genres.join(' ').toLowerCase();
-    if (g.includes('racing') || g.includes('sport')) {
+    const t = `${game.titleEn} ${game.titleZh ?? ''}`.toLowerCase();
+    if (/\bski|snow|winter|滑雪|雪/.test(`${g} ${t}`)) {
+      buckets.ski.push(game);
+    } else if (g.includes('racing') || g.includes('sport')) {
       buckets.racing.push(game);
     } else if (g.includes('casual') || g.includes('puzzle')) {
       buckets.beach.push(game);
@@ -259,7 +263,10 @@ function GtaRadar({ hud }: { hud: GtaHudSnapshot }) {
 
 function WorldLobbyPage() {
   const catalogGames = Route.useLoaderData();
-  const zoneGames = useMemo(() => mapGamesToZones(catalogGames), [catalogGames]);
+  const zoneGames = useMemo(
+    () => mapGamesToZones(catalogGames),
+    [catalogGames]
+  );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WorldEngine | null>(null);
@@ -391,7 +398,10 @@ function WorldLobbyPage() {
     ? Math.max(0, Math.min(100, ((hud.rpm - 800) / (7200 - 800)) * 100))
     : 0;
   const healthPercent = hud
-    ? Math.max(0, Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100))
+    ? Math.max(
+        0,
+        Math.min(100, (hud.health / Math.max(1, hud.maxHealth)) * 100)
+      )
     : 100;
 
   return (
@@ -466,7 +476,9 @@ function WorldLobbyPage() {
                   <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/15">
                     <div
                       className="h-full bg-sky-400 transition-all"
-                      style={{ width: `${Math.round(hud.evasionProgress * 100)}%` }}
+                      style={{
+                        width: `${Math.round(hud.evasionProgress * 100)}%`,
+                      }}
                     />
                   </div>
                 </div>

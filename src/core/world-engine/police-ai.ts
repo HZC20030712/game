@@ -1,3 +1,4 @@
+import { ColliderGrid } from './collider-grid';
 import type {
   CityCollider,
   RoadLane,
@@ -24,7 +25,11 @@ export interface WantedSnapshot {
 }
 
 export interface WantedSystemOptions {
-  onWantedChanged?: (newStars: number, oldStars: number, crime: CrimeType | null) => void;
+  onWantedChanged?: (
+    newStars: number,
+    oldStars: number,
+    crime: CrimeType | null
+  ) => void;
 }
 
 export interface PursuitTarget {
@@ -122,7 +127,11 @@ export class WantedSystem {
   update(
     rawDt: number,
     hasLineOfSight: boolean,
-    sirenMeta?: { isSirenActive: boolean; nearestPoliceDist: number; activePursuers: number }
+    sirenMeta?: {
+      isSirenActive: boolean;
+      nearestPoliceDist: number;
+      activePursuers: number;
+    }
   ): WantedSnapshot {
     const dt = clamp(Number.isFinite(rawDt) ? rawDt : 0.016, 0.001, 0.05);
 
@@ -140,7 +149,10 @@ export class WantedSystem {
         this.isEvading = true;
         // Higher stars take slightly longer to shake off
         const evasionDuration = 11 + this.stars * 3.5;
-        this.evasionProgress = Math.min(1, this.evasionProgress + dt / evasionDuration);
+        this.evasionProgress = Math.min(
+          1,
+          this.evasionProgress + dt / evasionDuration
+        );
         if (this.evasionProgress >= 1) {
           this.clearWanted();
         }
@@ -239,6 +251,7 @@ interface PursuerMemory {
 export class PolicePursuitAI {
   private readonly memory = new Map<string, PursuerMemory>();
   private colliders: CityCollider[];
+  private grid: ColliderGrid;
   private lanes: RoadLane[];
 
   constructor(
@@ -247,11 +260,13 @@ export class PolicePursuitAI {
     opts: { colliders?: CityCollider[]; lanes?: RoadLane[] } = {}
   ) {
     this.colliders = opts.colliders ?? [];
+    this.grid = new ColliderGrid(this.colliders);
     this.lanes = opts.lanes ?? [];
   }
 
   setColliders(colliders: CityCollider[]) {
     this.colliders = colliders;
+    this.grid = new ColliderGrid(colliders);
   }
 
   setLanes(lanes: RoadLane[]) {
@@ -281,7 +296,8 @@ export class PolicePursuitAI {
     }
 
     // Sort available (non-player-driven) police cruisers by distance to player
-    const available: Array<{ id: string; state: VehicleState; dist: number }> = [];
+    const available: Array<{ id: string; state: VehicleState; dist: number }> =
+      [];
     for (const id of policeIds) {
       const st = this.vehicleManager.getVehicleById(id);
       if (!st || st.isPlayerControlled) continue;
@@ -310,7 +326,12 @@ export class PolicePursuitAI {
 
       let mem = this.memory.get(id);
       if (!mem) {
-        mem = { stuckTimer: 0, reverseTimer: 0, reverseSteer: 1, repositionCooldown: 0 };
+        mem = {
+          stuckTimer: 0,
+          reverseTimer: 0,
+          reverseSteer: 1,
+          repositionCooldown: 0,
+        };
         this.memory.set(id, mem);
       }
       if (mem.repositionCooldown > 0) mem.repositionCooldown -= dt;
@@ -322,12 +343,23 @@ export class PolicePursuitAI {
       }
 
       // Check Line-Of-Sight to player (within 36 units and unobstructed by buildings)
-      if (dist < 36 && this.hasUnobstructedLOS(state.x, state.z, target.x, target.z)) {
+      if (
+        dist < 36 &&
+        this.hasUnobstructedLOS(state.x, state.z, target.x, target.z)
+      ) {
         hasLineOfSight = true;
       }
 
       // Compute weighty pursuit driving controls
-      const controls = this.computePursuitControls(state, target, dist, stars, mem, dt, i);
+      const controls = this.computePursuitControls(
+        state,
+        target,
+        dist,
+        stars,
+        mem,
+        dt,
+        i
+      );
       this.vehicleManager.setAIControls(id, controls);
     }
 
@@ -374,16 +406,25 @@ export class PolicePursuitAI {
     const flankAngle = (slotIndex - 0.5) * 0.45;
     const flankOffset = dist < 14 ? 2.2 : 0;
     const aimX =
-      target.x + (target.vx ?? 0) * leadTime + Math.cos(flankAngle) * flankOffset;
+      target.x +
+      (target.vx ?? 0) * leadTime +
+      Math.cos(flankAngle) * flankOffset;
     const aimZ =
-      target.z + (target.vz ?? 0) * leadTime + Math.sin(flankAngle) * flankOffset;
+      target.z +
+      (target.vz ?? 0) * leadTime +
+      Math.sin(flankAngle) * flankOffset;
 
     const desiredHeading = Math.atan2(aimX - cruiser.x, aimZ - cruiser.z);
     let angleDiff = normalizeAngle(desiredHeading - cruiser.heading);
 
     // 3-feeler collision avoidance against buildings/seawalls
     const feelerDist = clamp(4.2 + cruiser.speed * 0.42, 4.2, 10.5);
-    const centerBlocked = this.isFeelerBlocked(cruiser.x, cruiser.z, cruiser.heading, feelerDist);
+    const centerBlocked = this.isFeelerBlocked(
+      cruiser.x,
+      cruiser.z,
+      cruiser.heading,
+      feelerDist
+    );
     const leftBlocked = this.isFeelerBlocked(
       cruiser.x,
       cruiser.z,
@@ -427,11 +468,7 @@ export class PolicePursuitAI {
     }
 
     const throttle =
-      cruiser.forwardSpeed < maxChaseSpeed
-        ? sharpTurn
-          ? 0.48
-          : 0.92
-        : 0.25;
+      cruiser.forwardSpeed < maxChaseSpeed ? (sharpTurn ? 0.48 : 0.92) : 0.25;
 
     return {
       throttle,
@@ -441,18 +478,38 @@ export class PolicePursuitAI {
     };
   }
 
-  private isFeelerBlocked(x: number, z: number, heading: number, length: number): boolean {
+  private isFeelerBlocked(
+    x: number,
+    z: number,
+    heading: number,
+    length: number
+  ): boolean {
     const x1 = x + Math.sin(heading) * length;
     const z1 = z + Math.cos(heading) * length;
-    for (const box of this.colliders) {
+    for (const box of this.grid.rect(
+      Math.min(x, x1),
+      Math.min(z, z1),
+      Math.max(x, x1),
+      Math.max(z, z1)
+    )) {
       if (box.height < 0.8) continue;
       if (segmentIntersectsAABB(x, z, x1, z1, box)) return true;
     }
     return false;
   }
 
-  private hasUnobstructedLOS(x0: number, z0: number, x1: number, z1: number): boolean {
-    for (const box of this.colliders) {
+  private hasUnobstructedLOS(
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number
+  ): boolean {
+    for (const box of this.grid.rect(
+      Math.min(x0, x1),
+      Math.min(z0, z1),
+      Math.max(x0, x1),
+      Math.max(z0, z1)
+    )) {
       if (box.kind !== 'building' || box.height < 1.5) continue;
       if (segmentIntersectsAABB(x0, z0, x1, z1, box)) return false;
     }
@@ -490,7 +547,10 @@ export class PolicePursuitAI {
     this.vehicleManager.repositionVehicle(carId, bestX, bestZ, bestHeading);
   }
 
-  private computeNearestPoliceDist(policeIds: string[], target: PursuitTarget): number {
+  private computeNearestPoliceDist(
+    policeIds: string[],
+    target: PursuitTarget
+  ): number {
     let best = Infinity;
     for (const id of policeIds) {
       const st = this.vehicleManager.getVehicleById(id);

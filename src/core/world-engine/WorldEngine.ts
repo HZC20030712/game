@@ -4,21 +4,32 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { AudioSynth } from './audio-synth';
 import { batchRigid } from './batch-rigid';
+import { buildBridge, type BridgeBuild } from './bridge';
+import { generateCity, type CityGenResult } from './city-gen';
+import { ColliderGrid } from './collider-grid';
 import {
-  buildCoastalLand,
   CoastalWater,
   isDryGround,
   seabedHeight,
   shoreDistance,
 } from './coastal-water';
+import { TerrainMesh } from './terrain-mesh';
+import { buildVenues, type VenueBuild } from './venues';
 import {
-  CombatEconomySystem,
-  type CombatTargetPed,
-} from './combat-economy';
-import { DayNightCycle, type DayNightState, type DayNightTargets } from './day-night';
+  isOnBridgeDeck,
+  PLAY_BOUNDS,
+  SEA_LEVEL,
+  surfaceHeight,
+} from './world-layout';
+import { CombatEconomySystem, type CombatTargetPed } from './combat-economy';
+import { GradePass } from './grade-pass';
+import {
+  DayNightCycle,
+  type DayNightState,
+  type DayNightTargets,
+} from './day-night';
 import { PointerGestureRecognizer } from './gestures';
 import {
   ArticulatedHumanoid,
@@ -35,7 +46,11 @@ import {
   type SidewalkRoute,
   type WorldShop,
 } from './miami-map';
-import { PolicePursuitAI, WantedSystem, type WantedSnapshot } from './police-ai';
+import {
+  PolicePursuitAI,
+  WantedSystem,
+  type WantedSnapshot,
+} from './police-ai';
 import { StreetTextureLibrary } from './street-textures';
 import {
   WORLD_ZONES,
@@ -106,6 +121,13 @@ const PLAYER_SPAWN = { x: -14.0, y: 0.08, z: -22.8, yaw: 0.22 };
 const PLAYER_RADIUS = 0.34;
 const JUMP_VELOCITY = 5.4;
 const GRAVITY = 16.5;
+const MAX_WALK_GRADE = 1.4;
+
+const MSAA_SAMPLES: Record<QualityTier, number> = {
+  ultra: 4,
+  balanced: 2,
+  lite: 0,
+};
 
 function detectAutoQuality(): QualityTier {
   if (typeof window === 'undefined') return 'balanced';
@@ -115,6 +137,10 @@ function detectAutoQuality(): QualityTier {
   const cores = navigator.hardwareConcurrency || 4;
   if (isMobile) return cores >= 6 ? 'balanced' : 'lite';
   return cores >= 6 ? 'ultra' : 'balanced';
+}
+
+function zoneGroundY(x: number, z: number): number {
+  return Math.max(0, surfaceHeight(x, z));
 }
 
 function wrapAngleDiff(target: number, current: number): number {
@@ -129,6 +155,7 @@ export class WorldEngine implements WorldEngineAPI {
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private gradePass: GradePass | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private listeners = new Map<keyof WorldEngineEventMap, Set<EventListener>>();
@@ -147,7 +174,10 @@ export class WorldEngine implements WorldEngineAPI {
   private hemiLight: THREE.HemisphereLight | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
   private ambientLight: THREE.AmbientLight | null = null;
-  private skyMesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> | null = null;
+  private skyMesh: THREE.Mesh<
+    THREE.SphereGeometry,
+    THREE.ShaderMaterial
+  > | null = null;
   private ocean: CoastalWater | null = null;
   private streetTextures: StreetTextureLibrary | null = null;
   private waterfront: WaterfrontDistrict | null = null;
@@ -156,6 +186,14 @@ export class WorldEngine implements WorldEngineAPI {
 
   // Unified 4x Miami core subsystems
   private miamiMap: MiamiMapResult | null = null;
+  private terrain: TerrainMesh | null = null;
+  private city: CityGenResult | null = null;
+  private bridge: BridgeBuild | null = null;
+  private venues: VenueBuild | null = null;
+  /** Legacy core + generated city + venue colliders */
+  private allColliders: CityCollider[] = [];
+  private colliderGrid: ColliderGrid | null = null;
+  private venueNight = 0;
   private dayNight: DayNightCycle | null = null;
   private dayNightState: DayNightState = {
     timeOfDay: 10.5,
@@ -163,6 +201,7 @@ export class WorldEngine implements WorldEngineAPI {
     phase: 'morning',
     nightFactor: 0,
     sunsetFactor: 0,
+    exposure: 1,
   };
   private vehicles: VehicleManager | null = null;
   private wanted: WantedSystem | null = null;
@@ -188,7 +227,11 @@ export class WorldEngine implements WorldEngineAPI {
   private targetCamYaw = Math.PI;
   private targetCamPitch = 0.24;
   private targetCamDist = 4.6;
-  private targetCamFocus = new THREE.Vector3(PLAYER_SPAWN.x, 1.15, PLAYER_SPAWN.z);
+  private targetCamFocus = new THREE.Vector3(
+    PLAYER_SPAWN.x,
+    1.15,
+    PLAYER_SPAWN.z
+  );
   private lastOrbitTime = -10;
   private manualCameraOverride = false;
   private currentFov = 46;
@@ -266,7 +309,8 @@ export class WorldEngine implements WorldEngineAPI {
   private handlePointerDownBound = (e: PointerEvent) => this.onPointerDown(e);
   private handlePointerMoveBound = (e: PointerEvent) => this.onPointerMove(e);
   private handlePointerUpBound = (e: PointerEvent) => this.onPointerUp(e);
-  private handlePointerCancelBound = (e: PointerEvent) => this.onPointerCancel(e);
+  private handlePointerCancelBound = (e: PointerEvent) =>
+    this.onPointerCancel(e);
   private handleWheelBound = (e: WheelEvent) => this.onWheel(e);
   private handleContextMenuBound = (e: MouseEvent) => e.preventDefault();
   private handleKeyDownBound = (e: KeyboardEvent) => this.onKeyDown(e);
@@ -340,14 +384,27 @@ export class WorldEngine implements WorldEngineAPI {
     // Subtle crisp IBL reflections for glass & sports cars
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.38;
+    // Driven per time-of-day by DayNightCycle (keyframe envIntensity)
+    scene.environmentIntensity = 0.12;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 0.14, 1500);
+    const camera = new THREE.PerspectiveCamera(
+      46,
+      w / Math.max(1, h),
+      0.14,
+      4200
+    );
     this.camera = camera;
 
-    // Post-processing composer (Ultra subtle bloom on Miami neon & sun highlights)
-    const composer = new EffectComposer(renderer);
+    // Post-processing (all tiers): HDR scene -> [bloom, Ultra only] -> grade.
+    // Lite keeps the grade too so auto-downgrades don't change the look.
+    // MSAA render target: the canvas' own antialias flag does not apply to
+    // composer targets, so without samples the graded tiers were aliased.
+    const composerTarget = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      samples: MSAA_SAMPLES[this.quality],
+    });
+    const composer = new EffectComposer(renderer, composerTarget);
     const renderPass = new RenderPass(scene, camera);
     const origRenderPass = renderPass.render.bind(renderPass);
     renderPass.render = (...args) => {
@@ -356,11 +413,15 @@ export class WorldEngine implements WorldEngineAPI {
       this.sceneTriangles = renderer.info.render.triangles;
     };
     composer.addPass(renderPass);
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.55, 0.9);
+    // Threshold above sunlit albedo so only real highlights (neon, lamps,
+    // sun glints) bloom; daytime facades no longer haze over.
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.08, 0.4, 1.0);
     composer.addPass(bloom);
-    composer.addPass(new OutputPass());
+    const grade = new GradePass();
+    composer.addPass(grade);
     this.composer = composer;
     this.bloomPass = bloom;
+    this.gradePass = grade;
 
     // 1. Lights & 24h Day/Night Cycle + Sky Dome
     this.buildLights(scene);
@@ -377,6 +438,22 @@ export class WorldEngine implements WorldEngineAPI {
     // 3. Unified 4x 80s Miami Metropolis (single unified material/texture pipeline!)
     this.miamiMap = buildMiamiMap(scene);
 
+    // 3b. Open world: generated districts, Palmera Key bridge, game venues
+    this.city = generateCity();
+    scene.add(this.city.root);
+    this.bridge = buildBridge();
+    scene.add(this.bridge.root);
+    this.venues = buildVenues();
+    scene.add(this.venues.root);
+    this.allColliders = [
+      ...this.miamiMap.colliders,
+      ...this.city.colliders,
+      ...this.venues.colliders,
+    ];
+    this.colliderGrid = new ColliderGrid(this.allColliders);
+    const allLanes = [...this.miamiMap.lanes, ...this.city.lanes];
+    const allShops = [...this.miamiMap.shops, ...this.city.shops];
+
     // 4. Preserved SE Waterfront Pier Boathouse (D1 game portal) + Zone Portals
     this.buildWaterfrontDistrict(scene);
     this.buildZonePortals(scene);
@@ -388,7 +465,7 @@ export class WorldEngine implements WorldEngineAPI {
 
     // 6. Combat & Cash Economy System
     this.combat = new CombatEconomySystem(scene, { startingCash: 250 });
-    this.combat.setShops(this.miamiMap.shops);
+    this.combat.setShops(allShops);
     this.combat.seedStreetStashes([
       { x: -16.5, z: -15.5, amount: 75 },
       { x: -24.0, z: -26.5, amount: 100 },
@@ -413,10 +490,12 @@ export class WorldEngine implements WorldEngineAPI {
     });
 
     this.vehicles = new VehicleManager(scene, {
-      colliders: this.miamiMap.colliders,
-      lanes: this.miamiMap.lanes,
+      colliders: this.allColliders,
+      lanes: allLanes,
       isDryGround,
-      totalCars: 16,
+      heightAt: surfaceHeight,
+      worldBounds: PLAY_BOUNDS,
+      totalCars: 22,
       policeCount: 4,
       heroSpawnHint: { x: -14.8, z: -21.5 },
       onCollision: (intensity, _pos, vehicleId, otherId) => {
@@ -424,7 +503,10 @@ export class WorldEngine implements WorldEngineAPI {
         if (active && (active.id === vehicleId || active.id === otherId)) {
           if (intensity > 0.12) {
             this.audio.playCollision(intensity);
-            this.cameraShake = Math.min(0.45, this.cameraShake + intensity * 0.3);
+            this.cameraShake = Math.min(
+              0.45,
+              this.cameraShake + intensity * 0.3
+            );
           }
         }
       },
@@ -436,8 +518,8 @@ export class WorldEngine implements WorldEngineAPI {
     });
 
     this.policeAI = new PolicePursuitAI(this.vehicles, this.wanted, {
-      colliders: this.miamiMap.colliders,
-      lanes: this.miamiMap.lanes,
+      colliders: this.allColliders,
+      lanes: allLanes,
     });
 
     // 8. Living Miami Pedestrians on 4x Sidewalks
@@ -492,6 +574,16 @@ export class WorldEngine implements WorldEngineAPI {
     this.dayNight = null;
     this.miamiMap?.dispose();
     this.miamiMap = null;
+    this.city?.dispose();
+    this.city = null;
+    this.bridge?.dispose();
+    this.bridge = null;
+    this.venues?.dispose();
+    this.venues = null;
+    this.terrain?.dispose();
+    this.terrain = null;
+    this.allColliders = [];
+    this.colliderGrid = null;
     this.disposeCrowd();
     this.playerHumanoid?.dispose();
     this.playerHumanoid = null;
@@ -508,6 +600,7 @@ export class WorldEngine implements WorldEngineAPI {
     this.ocean = null;
     this.composer?.dispose();
     this.composer = null;
+    this.gradePass = null;
     this.renderer?.dispose();
     this.renderer = null;
     this.scene = null;
@@ -826,7 +919,11 @@ export class WorldEngine implements WorldEngineAPI {
     const zone = WORLD_ZONES.find((z) => z.id === zoneId);
     if (!zone) return;
     this.manualCameraOverride = true;
-    this.targetCamFocus.set(zone.position[0], 1.2, zone.position[2]);
+    this.targetCamFocus.set(
+      zone.position[0],
+      zoneGroundY(zone.position[0], zone.position[2]) + 1.2,
+      zone.position[2]
+    );
     this.targetCamDist = opts?.diveIntoFeed ? 10.5 : 17;
     this.targetCamPitch = opts?.diveIntoFeed ? 0.38 : 0.56;
 
@@ -870,11 +967,23 @@ export class WorldEngine implements WorldEngineAPI {
       ocean: this.ocean,
       neonMaterials: this.miamiMap?.neonMaterials,
       streetLights: this.miamiMap?.streetLights,
+      focus: this.playerPos,
       onNightFactor: (night) => {
         this.miamiMap?.setNight(night);
+        this.city?.setNight(night);
+        if (this.bridge) {
+          this.bridge.lampMaterial.emissiveIntensity = 0.12 + night * 2.6;
+          this.bridge.cableMaterial.emissiveIntensity = night * 0.45;
+        }
+        if (this.venues) {
+          for (const m of this.venues.neon) {
+            m.emissiveIntensity = 0.35 + night * 1.6;
+          }
+        }
+        this.venueNight = night;
         this.vehicles?.setNightFactor(night);
         if (this.bloomPass) {
-          this.bloomPass.strength = 0.14 + night * 0.24;
+          this.bloomPass.strength = 0.06 + night * 0.34;
         }
       },
     };
@@ -893,6 +1002,19 @@ export class WorldEngine implements WorldEngineAPI {
     this.renderer.setSize(w, h, false);
     this.composer?.setPixelRatio(dpr);
     this.composer?.setSize(w, h);
+    if (this.bloomPass) this.bloomPass.enabled = this.quality === 'ultra';
+    if (this.composer) {
+      const samples = MSAA_SAMPLES[this.quality];
+      for (const rt of [
+        this.composer.renderTarget1,
+        this.composer.renderTarget2,
+      ]) {
+        if (rt.samples !== samples) {
+          rt.samples = samples;
+          rt.dispose();
+        }
+      }
+    }
 
     if (this.quality === 'lite') {
       this.renderer.shadowMap.enabled = false;
@@ -937,44 +1059,12 @@ export class WorldEngine implements WorldEngineAPI {
   }
 
   private buildCoastalGroundAndOcean(scene: THREE.Scene) {
-    // Clean Miami urban concrete + white-gold beach sand ground (roads & markings come from unified miami-map.ts)
-    const size = 1024;
-    const albedoCanvas = document.createElement('canvas');
-    albedoCanvas.width = size;
-    albedoCanvas.height = size;
-    const ctx = albedoCanvas.getContext('2d')!;
-
-    ctx.fillStyle = '#c8c4bc';
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 12000; i++) {
-      const x = (i * 1973) % size;
-      const y = (i * 3571) % size;
-      ctx.fillStyle =
-        i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.045)';
-      ctx.fillRect(x, y, 2, 2);
-    }
-
-    const landGeometry = buildCoastalLand(ctx);
-    const albedoTex = new THREE.CanvasTexture(albedoCanvas);
-    albedoTex.colorSpace = THREE.SRGBColorSpace;
-    albedoTex.anisotropy = 4;
-
-    const land = new THREE.Mesh(
-      landGeometry,
-      new THREE.MeshStandardMaterial({
-        map: albedoTex,
-        roughness: 0.9,
-        metalness: 0.02,
-      })
-    );
-    land.layers.enable(11);
+    // Whole-world heightfield terrain (mountains, snow, beaches, island)
+    this.terrain = new TerrainMesh();
+    scene.add(this.terrain.root);
     scene.traverse((o) => {
       if (o instanceof THREE.Light) o.layers.enable(11);
     });
-    land.receiveShadow = true;
-    scene.add(land);
-
     this.ocean = new CoastalWater(this.quality);
     scene.add(this.ocean.mesh);
   }
@@ -1007,7 +1097,11 @@ export class WorldEngine implements WorldEngineAPI {
     );
 
     WORLD_ZONES.forEach((z, idx) => {
-      this.dummy.position.set(z.position[0], 0.12, z.position[2]);
+      this.dummy.position.set(
+        z.position[0],
+        zoneGroundY(z.position[0], z.position[2]) + 0.12,
+        z.position[2]
+      );
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(z.triggerRadius, 1, z.triggerRadius);
       this.dummy.updateMatrix();
@@ -1018,7 +1112,11 @@ export class WorldEngine implements WorldEngineAPI {
         new THREE.CylinderGeometry(z.triggerRadius, z.triggerRadius, 8, 12),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      hit.position.set(z.position[0], 4, z.position[2]);
+      hit.position.set(
+        z.position[0],
+        zoneGroundY(z.position[0], z.position[2]) + 4,
+        z.position[2]
+      );
       scene.add(hit);
       this.zoneHitMeshes.push({ zoneId: z.id, mesh: hit });
     });
@@ -1123,7 +1221,9 @@ export class WorldEngine implements WorldEngineAPI {
     };
 
     try {
-      const civGltf = await this.gltfLoader.loadAsync('/models/custom/civilian.glb');
+      const civGltf = await this.gltfLoader.loadAsync(
+        '/models/custom/civilian.glb'
+      );
       if (this.disposed) return;
 
       // 1) Upgrade player visual to custom Tripo civilian.glb
@@ -1147,7 +1247,11 @@ export class WorldEngine implements WorldEngineAPI {
       ];
       for (let i = 0; i < spots.length; i++) {
         const [x, z, zMin, zMax, dir] = spots[i];
-        const npcGroup = normalizeCharacter(civGltf.scene, 1.04 + (i % 2) * 0.04, true);
+        const npcGroup = normalizeCharacter(
+          civGltf.scene,
+          1.04 + (i % 2) * 0.04,
+          true
+        );
         npcGroup.position.set(x, 0.08, z);
         npcGroup.rotation.y = dir > 0 ? 0 : Math.PI;
         scene.add(npcGroup);
@@ -1167,7 +1271,9 @@ export class WorldEngine implements WorldEngineAPI {
     }
 
     try {
-      const dogGltf = await this.gltfLoader.loadAsync('/models/custom/sword_dog.glb');
+      const dogGltf = await this.gltfLoader.loadAsync(
+        '/models/custom/sword_dog.glb'
+      );
       if (this.disposed) return;
 
       const dogGroup = normalizeCharacter(dogGltf.scene, 0.78, false);
@@ -1230,9 +1336,17 @@ export class WorldEngine implements WorldEngineAPI {
     const torso = new THREE.InstancedMesh(parts.torsoOnly, pedMat(), safeCount);
     const head = new THREE.InstancedMesh(parts.head, pedMat(), safeCount);
     const leftArm = new THREE.InstancedMesh(parts.leftArm, pedMat(), safeCount);
-    const rightArm = new THREE.InstancedMesh(parts.rightArm, pedMat(), safeCount);
+    const rightArm = new THREE.InstancedMesh(
+      parts.rightArm,
+      pedMat(),
+      safeCount
+    );
     const leftLeg = new THREE.InstancedMesh(parts.leftLeg, pedMat(), safeCount);
-    const rightLeg = new THREE.InstancedMesh(parts.rightLeg, pedMat(), safeCount);
+    const rightLeg = new THREE.InstancedMesh(
+      parts.rightLeg,
+      pedMat(),
+      safeCount
+    );
 
     for (const m of [torso, head, leftArm, rightArm, leftLeg, rightLeg]) {
       m.castShadow = true;
@@ -1321,7 +1435,11 @@ export class WorldEngine implements WorldEngineAPI {
     this.targetCamYaw = this.playerYaw + Math.PI;
     this.targetCamPitch = 0.24;
     this.targetCamDist = 4.6;
-    this.targetCamFocus.set(this.playerPos.x, 1.15, this.playerPos.z);
+    this.targetCamFocus.set(
+      this.playerPos.x,
+      this.playerPos.y + 1.07,
+      this.playerPos.z
+    );
     this.camYaw = this.targetCamYaw;
     this.camPitch = this.targetCamPitch;
     this.camDist = this.targetCamDist;
@@ -1344,11 +1462,11 @@ export class WorldEngine implements WorldEngineAPI {
 
     // 1. Ocean waves & 24h Day/Night cycle
     this.ocean?.update(elapsed);
+    this.terrain?.update(elapsed);
+    this.venues?.update(dt, elapsed, this.venueNight);
     if (this.dayNight && this.scene && this.sunLight && this.hemiLight) {
+      // Sun orbits the player (focus), keeping the shadow frustum centred
       this.dayNightState = this.dayNight.update(dt, this.getDayNightTargets());
-      // Keep directional shadow frustum centered around player across the 4x island
-      this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
-      this.sunLight.target.updateMatrixWorld();
     }
 
     // 2. Gather driving / walking input
@@ -1357,8 +1475,7 @@ export class WorldEngine implements WorldEngineAPI {
     const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
     const handbrake = this.keys.has('Space');
-    const sprinting =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
     const vehicleControls: VehicleControls = {
       throttle: up ? 1 : 0,
@@ -1449,8 +1566,18 @@ export class WorldEngine implements WorldEngineAPI {
 
     // 9. Render Scene
     if (this.renderer && this.scene && this.camera) {
+      this.skyMesh?.position.copy(this.camera.position);
       this.ocean?.capture(this.renderer, this.scene, this.camera);
-      if (this.quality === 'ultra' && this.composer) {
+      if (this.composer) {
+        if (this.gradePass) {
+          const s = this.dayNightState;
+          this.gradePass.setTimeGrade(
+            s.exposure,
+            s.nightFactor,
+            s.sunsetFactor,
+            elapsed
+          );
+        }
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
@@ -1474,7 +1601,8 @@ export class WorldEngine implements WorldEngineAPI {
           if (this.lowFpsStreak >= 6) {
             this.lowFpsStreak = 0;
             if (this.quality === 'ultra') this.setQuality('balanced', 'auto');
-            else if (this.quality === 'balanced') this.setQuality('lite', 'auto');
+            else if (this.quality === 'balanced')
+              this.setQuality('lite', 'auto');
           }
         } else {
           this.lowFpsStreak = 0;
@@ -1493,19 +1621,28 @@ export class WorldEngine implements WorldEngineAPI {
     }
   };
 
-  private isWalkable(x: number, z: number): boolean {
+  private isWalkable(
+    x: number,
+    z: number,
+    fromX = this.playerPos.x,
+    fromZ = this.playerPos.z
+  ): boolean {
     if (!isDryGround(x, z)) return false;
-    const colliders: CityCollider[] = this.miamiMap?.colliders ?? [];
-    for (let i = 0; i < colliders.length; i++) {
-      const b = colliders[i];
-      if (
-        x > b.minX - PLAYER_RADIUS &&
-        x < b.maxX + PLAYER_RADIUS &&
-        z > b.minZ - PLAYER_RADIUS &&
-        z < b.maxZ + PLAYER_RADIUS
-      ) {
-        return false;
-      }
+    // Too steep to climb on foot (cliffs, mountain faces)
+    const here = surfaceHeight(fromX, fromZ);
+    const there = surfaceHeight(x, z);
+    const run = Math.hypot(x - fromX, z - fromZ);
+    if (run > 1e-4 && (there - here) / run > MAX_WALK_GRADE) return false;
+    // Don't step off the bridge deck into the void
+    if (
+      isOnBridgeDeck(fromX, fromZ) &&
+      !isOnBridgeDeck(x, z) &&
+      there < here - 2
+    ) {
+      return false;
+    }
+    if (this.colliderGrid) {
+      return !this.colliderGrid.blocked(x, z, PLAYER_RADIUS);
     }
     return true;
   }
@@ -1553,22 +1690,30 @@ export class WorldEngine implements WorldEngineAPI {
       this.playerGroup.rotation.y = this.playerYaw;
     }
 
-    // Jump physics
+    // Ground following + jump physics
+    const floorY = surfaceHeight(this.playerPos.x, this.playerPos.z) + 0.08;
     if (!this.playerGrounded) {
       this.playerPos.y += this.playerJumpVel * dt;
       this.playerJumpVel -= GRAVITY * dt;
-      if (this.playerPos.y <= 0.08) {
-        this.playerPos.y = 0.08;
+      if (this.playerPos.y <= floorY) {
+        this.playerPos.y = floorY;
         this.playerJumpVel = 0;
         this.playerGrounded = true;
       }
+    } else if (this.playerPos.y > floorY + 0.6) {
+      // Walked off a ledge: fall
+      this.playerGrounded = false;
+      this.playerJumpVel = 0;
+    } else {
+      this.playerPos.y = floorY;
     }
 
     this.playerGroup.position.copy(this.playerPos);
 
     // Choose humanoid pose mode (punch combo > sprint > normal)
     const combatSnap = this.combat?.getSnapshot();
-    let poseMode: HumanoidPoseMode = sprinting && isWalking ? 'sprint' : 'normal';
+    let poseMode: HumanoidPoseMode =
+      sprinting && isWalking ? 'sprint' : 'normal';
     let actionProgress = 0;
     if (combatSnap && combatSnap.activePunchStep > 0) {
       poseMode =
@@ -1591,8 +1736,10 @@ export class WorldEngine implements WorldEngineAPI {
     if (this.customPlayerModel) {
       if (isWalking) {
         const freq = sprinting ? 13 : 9.5;
-        this.customPlayerModel.position.y = Math.abs(Math.sin(this.simTime * freq)) * 0.045;
-        this.customPlayerModel.rotation.z = Math.sin(this.simTime * freq) * 0.035;
+        this.customPlayerModel.position.y =
+          Math.abs(Math.sin(this.simTime * freq)) * 0.045;
+        this.customPlayerModel.rotation.z =
+          Math.sin(this.simTime * freq) * 0.035;
         this.customPlayerModel.rotation.x = sprinting ? 0.08 : 0.03;
       } else {
         this.customPlayerModel.position.y *= Math.max(0, 1 - dt * 10);
@@ -1614,11 +1761,21 @@ export class WorldEngine implements WorldEngineAPI {
         this.customCompanionDog.position.x += (dx / dist) * step;
         this.customCompanionDog.position.z += (dz / dist) * step;
         this.customCompanionDog.position.y =
-          0.08 + Math.abs(Math.sin(this.simTime * 12)) * 0.06;
+          surfaceHeight(
+            this.customCompanionDog.position.x,
+            this.customCompanionDog.position.z
+          ) +
+          0.08 +
+          Math.abs(Math.sin(this.simTime * 12)) * 0.06;
         this.customCompanionDog.rotation.y = Math.atan2(dx, dz);
       } else {
         this.customCompanionDog.position.y =
-          0.08 + Math.sin(this.simTime * 3) * 0.012;
+          surfaceHeight(
+            this.customCompanionDog.position.x,
+            this.customCompanionDog.position.z
+          ) +
+          0.08 +
+          Math.sin(this.simTime * 3) * 0.012;
       }
     }
 
@@ -1681,7 +1838,7 @@ export class WorldEngine implements WorldEngineAPI {
       if (Math.hypot(a.vx, a.vz) > 0.05) {
         const nx = a.x + a.vx * dt;
         const nz = a.z + a.vz * dt;
-        if (this.isWalkable(nx, nz)) {
+        if (this.isWalkable(nx, nz, a.x, a.z)) {
           a.x = nx;
           a.z = nz;
         }
@@ -1736,8 +1893,8 @@ export class WorldEngine implements WorldEngineAPI {
         strideSpeed = a.speed * 2.15;
         const nx = a.x + (fdx / fdist) * strideSpeed * dt;
         const nz = a.z + (fdz / fdist) * strideSpeed * dt;
-        if (this.isWalkable(nx, a.z)) a.x = nx;
-        if (this.isWalkable(a.x, nz)) a.z = nz;
+        if (this.isWalkable(nx, a.z, a.x, a.z)) a.x = nx;
+        if (this.isWalkable(a.x, nz, a.x, a.z)) a.z = nz;
         a.yaw = Math.atan2(fdx, fdz);
         if (a.stateTimer <= 0) a.state = 'walk';
       } else {
@@ -1766,7 +1923,8 @@ export class WorldEngine implements WorldEngineAPI {
       const stridePhase = elapsed * (5.2 + strideSpeed * 2.2) + a.phase;
       const swing = isMoving ? Math.sin(stridePhase) * 0.56 : 0;
       const bob = isMoving ? Math.abs(Math.sin(stridePhase)) * 0.024 : 0;
-      const baseY = a.state === 'down' ? 0.16 : 0.08;
+      const groundY = surfaceHeight(a.x, a.z);
+      const baseY = groundY + (a.state === 'down' ? 0.16 : 0.08);
       const pitchDown = a.state === 'down' ? Math.PI / 2 : 0;
 
       // Torso + Untinted Head
@@ -1786,7 +1944,7 @@ export class WorldEngine implements WorldEngineAPI {
         rotX: number
       ) => {
         if (a.state === 'down') {
-          this.limbDummy.position.set(a.x, 0.16, a.z);
+          this.limbDummy.position.set(a.x, groundY + 0.16, a.z);
           this.limbDummy.rotation.set(Math.PI / 2, a.yaw, 0, 'YXZ');
           this.limbDummy.scale.set(0.001, 0.001, 0.001);
         } else {
@@ -1836,7 +1994,11 @@ export class WorldEngine implements WorldEngineAPI {
         const s =
           z.triggerRadius *
           (isHighlight ? 1.08 + Math.sin(elapsed * 6) * 0.04 : 1.0);
-        this.dummy.position.set(z.position[0], 0.12, z.position[2]);
+        this.dummy.position.set(
+          z.position[0],
+          zoneGroundY(z.position[0], z.position[2]) + 0.12,
+          z.position[2]
+        );
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.set(s, 1, s);
         this.dummy.updateMatrix();
@@ -1856,7 +2018,7 @@ export class WorldEngine implements WorldEngineAPI {
       if (activeCar) {
         // Dynamic GTA driving camera: behind car + speed distance lag + FOV boost
         const speedNorm = THREE.MathUtils.clamp(activeCar.speedKmh / 150, 0, 1);
-        this.targetCamFocus.set(activeCar.x, 1.05, activeCar.z);
+        this.targetCamFocus.set(activeCar.x, activeCar.y + 1.05, activeCar.z);
         this.targetCamDist = 5.6 + speedNorm * 2.2;
         this.targetCamPitch = 0.2 + speedNorm * 0.06;
 
@@ -1873,7 +2035,8 @@ export class WorldEngine implements WorldEngineAPI {
 
         const targetFov = 48 + speedNorm * 12;
         if (Math.abs(targetFov - this.currentFov) > 0.05) {
-          this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-5 * dt));
+          this.currentFov +=
+            (targetFov - this.currentFov) * (1 - Math.exp(-5 * dt));
           this.camera.fov = this.currentFov;
           this.camera.updateProjectionMatrix();
         }
@@ -1886,11 +2049,16 @@ export class WorldEngine implements WorldEngineAPI {
           this.playerPos.y + 1.12,
           this.playerPos.z + shoulderRightZ
         );
-        this.targetCamDist = THREE.MathUtils.clamp(this.targetCamDist, 3.4, 7.5);
+        this.targetCamDist = THREE.MathUtils.clamp(
+          this.targetCamDist,
+          3.4,
+          7.5
+        );
 
         const targetFov = 46;
         if (Math.abs(targetFov - this.currentFov) > 0.05) {
-          this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-6 * dt));
+          this.currentFov +=
+            (targetFov - this.currentFov) * (1 - Math.exp(-6 * dt));
           this.camera.fov = this.currentFov;
           this.camera.updateProjectionMatrix();
         }
@@ -1913,12 +2081,17 @@ export class WorldEngine implements WorldEngineAPI {
 
     this.camera.position.set(
       cx,
-      Math.max(cy, seabedHeight(cx, cz) + 0.45),
+      Math.max(cy, seabedHeight(cx, cz) + 0.45, SEA_LEVEL + 0.35),
       cz
     );
 
     // Building occlusion sweep so camera never clips inside facades
-    const colliders = this.miamiMap?.colliders;
+    const colliders = this.colliderGrid?.rect(
+      Math.min(this.camTarget.x, cx) - 1,
+      Math.min(this.camTarget.z, cz) - 1,
+      Math.max(this.camTarget.x, cx) + 1,
+      Math.max(this.camTarget.z, cz) + 1
+    );
     if (colliders && colliders.length > 0) {
       for (let i = 1; i <= 16; i++) {
         const t = i / 16;
@@ -1965,10 +2138,10 @@ export class WorldEngine implements WorldEngineAPI {
     const activeCar = this.vehicles?.getActiveVehicle() ?? null;
     const combatSnap = this.combat?.getSnapshot();
     const nearbyCar = !activeCar
-      ? this.vehicles?.findNearestCar(
+      ? (this.vehicles?.findNearestCar(
           { x: this.playerPos.x, z: this.playerPos.z },
           4.2
-        ) ?? null
+        ) ?? null)
       : null;
 
     const nearbyShop: WorldShop | null = combatSnap?.nearbyShop ?? null;
@@ -2081,7 +2254,13 @@ export class WorldEngine implements WorldEngineAPI {
     const h = this.canvas.clientHeight;
     const vec = new THREE.Vector3();
     const zones: ZoneScreenProjection[] = WORLD_ZONES.map((z) => {
-      vec.set(z.position[0], z.labelHeight, z.position[2]).project(this.camera!);
+      vec
+        .set(
+          z.position[0],
+          zoneGroundY(z.position[0], z.position[2]) + z.labelHeight,
+          z.position[2]
+        )
+        .project(this.camera!);
       return {
         id: z.id,
         x: (vec.x * 0.5 + 0.5) * w,
@@ -2326,8 +2505,14 @@ export class WorldEngine implements WorldEngineAPI {
     window.removeEventListener('resize', this.handleResizeBound);
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
-    this.canvas?.removeEventListener('pointerdown', this.handlePointerDownBound);
-    this.canvas?.removeEventListener('contextmenu', this.handleContextMenuBound);
+    this.canvas?.removeEventListener(
+      'pointerdown',
+      this.handlePointerDownBound
+    );
+    this.canvas?.removeEventListener(
+      'contextmenu',
+      this.handleContextMenuBound
+    );
     window.removeEventListener('pointermove', this.handlePointerMoveBound);
     window.removeEventListener('pointerup', this.handlePointerUpBound);
     window.removeEventListener('pointercancel', this.handlePointerCancelBound);
