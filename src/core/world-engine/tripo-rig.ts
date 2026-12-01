@@ -66,6 +66,25 @@ export function createTripoRig(root: THREE.Object3D): TripoRig {
     calves: pair(root, ['L_Calf', 'LeftLeg'], ['R_Calf', 'RightLeg']),
     rest: new Map(),
   };
+  // Bring splayed A-pose legs together so the character stands upright
+  const align = (bone: THREE.Object3D, child: THREE.Object3D, keep: number) => {
+    bone.getWorldPosition(_a);
+    child.getWorldPosition(_b);
+    const dir = _b.sub(_a).normalize();
+    _axis.crossVectors(dir, DOWN);
+    if (_axis.lengthSq() < 1e-6) return;
+    _axis.normalize();
+    const angle = Math.acos(THREE.MathUtils.clamp(dir.dot(DOWN), -1, 1)) - keep;
+    if (angle > 0) rotateWorld(bone, _axis, angle);
+  };
+  const feet = pair(root, ['L_Foot', 'LeftFoot'], ['R_Foot', 'RightFoot']);
+  if (rig.thighs && rig.calves) {
+    for (let i = 0; i < 2; i++) align(rig.thighs[i], rig.calves[i], 0.035);
+  }
+  if (rig.calves && feet) {
+    for (let i = 0; i < 2; i++) align(rig.calves[i], feet[i], 0);
+  }
+
   if (rig.arms && rig.forearms) {
     for (let i = 0; i < 2; i++) {
       const arm = rig.arms[i];

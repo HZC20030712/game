@@ -299,15 +299,20 @@ export function buildBridge(): BridgeBuild {
     }
   }
 
+  // Deck, girder and parapet quads are built with mixed winding: render both
+  // sides (three.js flips the normal on back faces) so no span is culled.
   const deckMat = new THREE.MeshStandardMaterial({
+    side: THREE.DoubleSide,
     map: deckTexture(),
     roughness: 0.88,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
+    side: THREE.DoubleSide,
     color: '#d8d3c8',
     roughness: 0.82,
   });
   const steelMat = new THREE.MeshStandardMaterial({
+    side: THREE.DoubleSide,
     color: '#59616a',
     roughness: 0.45,
     metalness: 0.6,
